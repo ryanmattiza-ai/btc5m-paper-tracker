@@ -306,3 +306,13 @@
 2026-12-13 16:25:01 WATCH ETH cpceth-eth-updown-5m-2026-12-13-2225z Dec 13, 5:25PM - 5:30PM | .com: None theta_mkt=0.11
 2026-12-13 16:26:51 RESOLVED (no trade) SOL cpcsol-sol-updown-5m-2026-12-13-2205z outcome=Down (.com=None)
 2026-12-13 16:26:55 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-13-2205z outcome=Down (.com=None)
+2026-12-13 16:26:59 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-13-2205z outcome=Down (.com=Down)
+2026-12-13 16:30:00 NO_TRADE BTC cpc-btc-updown-5m-2026-12-13-2225z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=39)
+2026-12-13 16:30:00 NO_TRADE SOL cpcsol-sol-updown-5m-2026-12-13-2225z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=40)
+2026-12-13 16:30:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-13-2225z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=40)
+2026-12-13 16:30:00 WATCH BTC cpc-btc-updown-5m-2026-12-13-2230z Dec 13, 5:30PM - 5:35PM | .com: btc-updown-5m-1797201000 theta_mkt=0.11
+2026-12-13 16:30:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-13-2230z Dec 13, 5:30PM - 5:35PM | .com: None theta_mkt=0.11
+2026-12-13 16:30:00 WATCH ETH cpceth-eth-updown-5m-2026-12-13-2230z Dec 13, 5:30PM - 5:35PM | .com: None theta_mkt=0.11
+2026-12-13 16:31:48 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-13-2210z outcome=Down (.com=Down)
+2026-12-13 16:31:49 RESOLVED (no trade) SOL cpcsol-sol-updown-5m-2026-12-13-2210z outcome=Down (.com=None)
+2026-12-13 16:31:53 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-13-2210z outcome=Down (.com=None)
