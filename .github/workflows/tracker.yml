@@ -1,0 +1,48 @@
+name: btc5m-paper-tracker
+# PAPER trading only: read-only public GETs, no orders, no keys, no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "why this run was started"
+        required: false
+        default: manual
+  schedule:
+    - cron: "7,27,47 * * * *"   # self-heal backup: starts a run only if none is active/queued
+permissions:
+  contents: write
+  actions: write
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.chk.outputs.go }}
+    steps:
+      - id: chk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          n=$(gh api "repos/${{ github.repository }}/actions/workflows/tracker.yml/runs?per_page=30" \
+              --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }} and .status != "completed")] | length')
+          echo "other active/queued runs: $n"
+          if [ "$n" = "0" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
+  track:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    concurrency:
+      group: btc5m-tracker
+      cancel-in-progress: false
+    env:
+      TZ: America/Chicago
+      GH_TOKEN: ${{ github.token }}
+      RUN_SECS: "20400"   # 5h40m, then clean handoff to the next run between entry windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main          # always the branch tip (latest data), not the dispatch-time SHA
+          fetch-depth: 1
+      - name: Run tracker (paper only)
+        run: bash gh/run_job.sh
