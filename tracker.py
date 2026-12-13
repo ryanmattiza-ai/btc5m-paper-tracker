@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PAPER-TRADING tracker for 'BTC Up or Down 5m' markets on **Polymarket US** (primary venue, CFTC-regulated)
+"""PAPER-TRADING tracker for 'BTC / ETH / SOL Up or Down 5m' markets on **Polymarket US** (primary venue, CFTC-regulated)
 with Polymarket.com prices logged alongside as a secondary reference.
 NO real orders, NO wallet, NO keys: only public read-only GET requests.
 
@@ -12,7 +12,7 @@ Long ("Yes") = Up, Short ("No") = Down. Book is for the long side:
   Up ask = best long ask; Up bid = best long bid; Down ask = 1 - best long bid; Down bid = 1 - best long ask.
 Fee (docs.polymarket.us/fees): fee = THETA * contracts * p * (1-p), p = price paid for the side you receive.
 """
-import json, os, sqlite3, time, csv, urllib.request, signal, traceback
+import json, os, sqlite3, time, csv, urllib.request, signal, traceback, threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -30,6 +30,16 @@ RESOLVE_GIVEUP_SECS = 6*3600
 # through 2026-12-31 (effective 0.02085). Set FEE_THETA to model your actual account.
 FEE_THETA          = 0.11
 WINDOW_SECS        = 300
+# Coins tracked (same strategy for each; each coin is its own $100 paper account in summary.py).
+# slug prefix: Polymarket US slug = <prefix>-updown-5m-YYYY-MM-DD-HHMMz (UTC window start).
+# com = polymarket.com secondary reference slug prefix (BTC only; None = skip). spot = Coinbase product for the btc_open/close/entry columns
+# (columns keep their btc_* names but hold the coin's USD spot).
+COINS = {
+    "BTC": dict(us="cpc-btc", com="btc", spot="BTC-USD"),
+    "ETH": dict(us="cpceth-eth", com=None, spot="ETH-USD"),
+    "SOL": dict(us="cpcsol-sol", com=None, spot="SOL-USD"),
+}
+ENABLED = [x.strip().upper() for x in (os.environ.get("TRACK_COINS") or "BTC,ETH,SOL").split(",") if x.strip()]
 US   = "https://gateway.polymarket.us"
 GAMMA = "https://gamma-api.polymarket.com"   # secondary reference venue (polymarket.com)
 CLOB  = "https://clob.polymarket.com"
@@ -50,8 +60,8 @@ def now(): return time.time()
 def iso(ts): return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if ts else None
 def log(*a): print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
 
-def us_slug(start_ts): return "cpc-btc-updown-5m-" + datetime.fromtimestamp(start_ts, timezone.utc).strftime("%Y-%m-%d-%H%Mz")
-def com_slug(start_ts): return "btc-updown-5m-%d" % start_ts
+def us_slug(coin, start_ts): return COINS[coin]["us"] + "-updown-5m-" + datetime.fromtimestamp(start_ts, timezone.utc).strftime("%Y-%m-%d-%H%Mz")
+def com_slug(coin, start_ts): return ("%s-updown-5m-%d" % (COINS[coin]["com"], start_ts)) if COINS[coin]["com"] else None
 
 def http_json(url, retries=2):
     last = None
@@ -101,12 +111,17 @@ def db():
     have = {r[1] for r in c.execute("PRAGMA table_info(markets)")}
     for col, typ in POST_COLS:
         if col not in have: c.execute("ALTER TABLE markets ADD COLUMN %s %s" % (col, typ))
+    # multi-coin migration: existing rows are BTC (the DEFAULT applies to rows that predate the column)
+    if "coin" not in have: c.execute("ALTER TABLE markets ADD COLUMN coin TEXT DEFAULT 'BTC'")
+    if "coin" not in {r[1] for r in c.execute("PRAGMA table_info(polls)")}: c.execute("ALTER TABLE polls ADD COLUMN coin TEXT DEFAULT 'BTC'")
+    c.execute("CREATE INDEX IF NOT EXISTS markets_coin ON markets(coin, start_ts)")
     c.commit()
     return c
 
-def btc_spot():
-    for url, f in (("https://api.coinbase.com/v2/prices/BTC-USD/spot", lambda j: float(j["data"]["amount"])),
-                   ("https://api.exchange.coinbase.com/products/BTC-USD/ticker", lambda j: float(j["price"]))):
+def spot_px(coin):
+    prod = COINS[coin]["spot"]
+    for url, f in (("https://api.coinbase.com/v2/prices/%s/spot" % prod, lambda j: float(j["data"]["amount"])),
+                   ("https://api.exchange.coinbase.com/products/%s/ticker" % prod, lambda j: float(j["price"]))):
         try: return f(http_json(url, retries=0))
         except Exception: pass
     return None
@@ -155,8 +170,8 @@ def update(c, slug, **kw):
     cols = ", ".join("%s=?" % k for k in kw)
     c.execute("UPDATE markets SET %s WHERE slug=?" % cols, list(kw.values()) + [slug]); c.commit()
 
-def ensure_market(c, start_ts):
-    slug = us_slug(start_ts)
+def ensure_market(c, coin, start_ts):
+    slug = us_slug(coin, start_ts)
     row = c.execute("SELECT * FROM markets WHERE slug=?", (slug,)).fetchone()
     if row: return row
     try:
@@ -165,18 +180,21 @@ def ensure_market(c, start_ts):
         m = None
     if not m: return None            # US market is created at/just after window start; retry next loop
     ct = cu = cd = None
-    try: cu, cd = com_tokens(com_slug(start_ts))
-    except Exception: pass
-    c.execute("INSERT INTO markets(slug,com_slug,start_ts,end_ts,question,com_up_token,com_down_token,fee_theta_market,status,btc_open) VALUES(?,?,?,?,?,?,?,?,?,?)",
-              (slug, com_slug(start_ts), start_ts, start_ts + WINDOW_SECS, m.get("subtitle") or m.get("question"), cu, cd,
-               m.get("feeCoefficient"), "watching", btc_spot()))
+    cs = com_slug(coin, start_ts)
+    if cs:
+        try: cu, cd = com_tokens(cs)
+        except Exception: pass
+    c.execute("INSERT INTO markets(slug,com_slug,start_ts,end_ts,question,com_up_token,com_down_token,fee_theta_market,status,btc_open,coin) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+              (slug, cs, start_ts, start_ts + WINDOW_SECS, m.get("subtitle") or m.get("question"), cu, cd,
+               m.get("feeCoefficient"), "watching", spot_px(coin), coin))
     c.commit()
-    log("WATCH", slug, m.get("subtitle"), "| .com:", com_slug(start_ts), "theta_mkt=%s" % m.get("feeCoefficient"))
+    log("WATCH", coin, slug, m.get("subtitle"), "| .com:", cs, "theta_mkt=%s" % m.get("feeCoefficient"))
     return c.execute("SELECT * FROM markets WHERE slug=?", (slug,)).fetchone()
 
 def poll_and_maybe_enter(c, row):
     slug = row["slug"]
     row = c.execute("SELECT * FROM markets WHERE slug=?", (slug,)).fetchone()
+    coin = row["coin"] or "BTC"
     pool = ThreadPoolExecutor(max_workers=3)
     f_us = pool.submit(us_book, slug)
     f_cu = pool.submit(com_top, row["com_up_token"]) if row["com_up_token"] else None
@@ -193,8 +211,9 @@ def poll_and_maybe_enter(c, row):
     upd = dict(n_polls=(row["n_polls"] or 0) + 1, last_seen_ts=t, last_secs_left=round(left, 2),
                last_up_bid=best(ub)[0], last_up_ask=best(ua)[0], last_down_bid=best(db_)[0], last_down_ask=best(da)[0],
                com_last_up_bid=cu[0], com_last_up_ask=cu[1], com_last_down_bid=cd[0], com_last_down_ask=cd[1])
-    c.execute("INSERT INTO polls VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (slug, t, round(left, 2), best(ub)[0], best(ua)[0], best(ua)[1],
-              best(db_)[0], best(da)[0], best(da)[1], cu[0], cu[1], cd[0], cd[1], state))
+    c.execute("INSERT INTO polls(slug,ts,secs_left,up_bid,up_ask,up_ask_size,down_bid,down_ask,down_ask_size,com_up_bid,com_up_ask,com_down_bid,com_down_ask,us_state,coin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (slug, t, round(left, 2), best(ub)[0], best(ua)[0], best(ua)[1],
+               best(db_)[0], best(da)[0], best(da)[1], cu[0], cu[1], cd[0], cd[1], state, coin))
     cands = []
     for side, (asks, bids, oasks, com) in side_data.items():
         if asks and BAND_LOW - 1e-9 <= asks[0][0] <= BAND_HIGH + 1e-9:
@@ -202,7 +221,7 @@ def poll_and_maybe_enter(c, row):
     if cands and row["side"] is None and state in (None, "MARKET_STATE_OPEN"):
         _, side, asks, bids, oasks, com = sorted(cands, key=lambda x: x[0])[0]
         ask, size = asks[0]; bid = bids[0][0] if bids else None
-        shares = STAKE_USD / ask; fee = fee_for(shares, ask); spot = btc_spot()
+        shares = STAKE_USD / ask; fee = fee_for(shares, ask); spot = spot_px(coin)
         upd.update(status="trade", side=side, entry_ts=t, secs_left_entry=round(left, 2), entry_ask=ask, entry_bid=bid,
                    spread=round(ask - bid, 4) if bid is not None else None, size_at_ask=size,
                    fillable_at_best=int(size * ask >= STAKE_USD), vwap_fill=vwap_fill(asks, STAKE_USD),
@@ -212,7 +231,7 @@ def poll_and_maybe_enter(c, row):
         upd.update(post_min_bid=bid, post_min_secs_left=round(left, 2), post_min_ts=t, post_max_bid=bid,
                    post_max_secs_left=round(left, 2), post_last_bid=bid, post_last_secs_left=round(left, 2), n_post_polls=0)
         update(c, slug, **upd)
-        log("TRADE %s %s ask=%.2f bid=%s size@ask=%s left=%.1fs shares=%.4f fee=$%.4f | .com ask=%s | btc=%s" % (slug, side, ask, bid, size, left, shares, fee, com[1], spot))
+        log("TRADE %s %s %s ask=%.2f bid=%s size@ask=%s left=%.1fs shares=%.4f fee=$%.4f | .com ask=%s | spot=%s" % (coin, slug, side, ask, bid, size, left, shares, fee, com[1], spot))
         return
     if row["side"] is not None:      # post-entry: track our side's best bid until close (entry logic unchanged)
         bid = best(ub)[0] if row["side"] == "Up" else best(db_)[0]
@@ -228,12 +247,12 @@ def finalize_window(c, row):
     r = c.execute("SELECT * FROM markets WHERE slug=?", (row["slug"],)).fetchone()
     if r["status"] == "watching":
         if (r["n_polls"] or 0) == 0:
-            update(c, r["slug"], status="incomplete"); log("INCOMPLETE (no polls in entry window)", r["slug"])
+            update(c, r["slug"], status="incomplete"); log("INCOMPLETE (no polls in entry window)", r["coin"], r["slug"])
         else:
-            update(c, r["slug"], status="no_trade", btc_close=btc_spot())
-            log("NO_TRADE %s last US up bid/ask %s/%s down bid/ask %s/%s (polls=%s)" % (r["slug"], r["last_up_bid"], r["last_up_ask"], r["last_down_bid"], r["last_down_ask"], r["n_polls"]))
+            update(c, r["slug"], status="no_trade", btc_close=spot_px(r['coin'] or 'BTC'))
+            log("NO_TRADE %s %s last US up bid/ask %s/%s down bid/ask %s/%s (polls=%s)" % (r["coin"], r["slug"], r["last_up_bid"], r["last_up_ask"], r["last_down_bid"], r["last_down_ask"], r["n_polls"]))
     elif r["status"] == "trade":
-        update(c, r["slug"], btc_close=btc_spot())
+        update(c, r["slug"], btc_close=spot_px(r['coin'] or 'BTC'))
 
 def com_outcome(slug):
     try:
@@ -244,12 +263,12 @@ def com_outcome(slug):
     except Exception: pass
     return None
 
-def resolve_pending(c):
-    # backfill the secondary-venue (.com) outcome, which can lag the US settlement
-    for r in c.execute("SELECT slug, com_slug FROM markets WHERE outcome IN ('Up','Down') AND com_outcome IS NULL AND end_ts < ? AND end_ts > ?", (now() - 60, now() - 6*3600)).fetchall():
+def resolve_pending(c, coin):
+    # backfill the secondary-venue (.com) outcome, which can lag the US settlement (BTC only)
+    for r in c.execute("SELECT slug, com_slug FROM markets WHERE coin=? AND com_slug IS NOT NULL AND outcome IN ('Up','Down') AND com_outcome IS NULL AND end_ts < ? AND end_ts > ?", (coin, now() - 60, now() - 6*3600)).fetchall():
         co = com_outcome(r["com_slug"])
         if co: update(c, r["slug"], com_outcome=co)
-    rows = c.execute("SELECT * FROM markets WHERE outcome IS NULL AND status IN ('trade','no_trade') AND end_ts < ?", (now(),)).fetchall()
+    rows = c.execute("SELECT * FROM markets WHERE coin=? AND outcome IS NULL AND status IN ('trade','no_trade') AND end_ts < ?", (coin, now())).fetchall()
     for r in rows:
         try:
             m = us_market(r["slug"])
@@ -261,38 +280,40 @@ def resolve_pending(c):
                 if now() - r["end_ts"] > RESOLVE_GIVEUP_SECS:
                     update(c, r["slug"], outcome="unresolved"); log("UNRESOLVED giveup", r["slug"])
                 continue
-            kw = dict(outcome=win, resolved_ts=now(), com_outcome=com_outcome(r["com_slug"]))
+            kw = dict(outcome=win, resolved_ts=now(), com_outcome=com_outcome(r["com_slug"]) if r["com_slug"] else None)
             if r["status"] == "trade":
                 won = int(r["side"] == win); payout = r["shares"] if won else 0.0
                 kw.update(won=won, payout=payout, pnl_gross=payout - r["stake"], pnl=payout - r["stake"] - r["fee"])
             update(c, r["slug"], **kw)
             if r["status"] == "trade":
-                log("RESOLVED %s side=%s outcome=%s %s gross=%+.4f fee=%.4f net=%+.4f (.com outcome=%s)" % (r["slug"], r["side"], win, "WON" if kw["won"] else "LOST", kw["pnl_gross"], r["fee"], kw["pnl"], kw["com_outcome"]))
+                log("RESOLVED %s %s side=%s outcome=%s %s gross=%+.4f fee=%.4f net=%+.4f (.com outcome=%s)" % (coin, r["slug"], r["side"], win, "WON" if kw["won"] else "LOST", kw["pnl_gross"], r["fee"], kw["pnl"], kw["com_outcome"]))
             else:
-                log("RESOLVED (no trade) %s outcome=%s (.com=%s)" % (r["slug"], win, kw["com_outcome"]))
+                log("RESOLVED (no trade) %s %s outcome=%s (.com=%s)" % (coin, r["slug"], win, kw["com_outcome"]))
             export_csv(c)
         except Exception as e:
             log("resolve error", r["slug"], repr(e))
 
+CSV_LOCK = threading.Lock()
 def export_csv(c):
-    rows = c.execute("SELECT * FROM markets ORDER BY start_ts").fetchall()
-    if not rows: return
-    tmp = CSV_OUT + ".tmp"
-    with open(tmp, "w", newline="") as f:
-        w = csv.writer(f); w.writerow(rows[0].keys())
-        for r in rows:
-            w.writerow([iso(r[k]) if k in ("start_ts", "end_ts", "entry_ts", "resolved_ts", "last_seen_ts") and r[k] else r[k] for k in r.keys()])
-    os.replace(tmp, CSV_OUT)
+    with CSV_LOCK:
+        rows = c.execute("SELECT * FROM markets ORDER BY start_ts, coin").fetchall()
+        if not rows: return
+        tmp = CSV_OUT + ".tmp"
+        with open(tmp, "w", newline="") as f:
+            w = csv.writer(f); w.writerow(rows[0].keys())
+            for r in rows:
+                w.writerow([iso(r[k]) if k in ("start_ts", "end_ts", "entry_ts", "resolved_ts", "last_seen_ts") and r[k] else r[k] for k in r.keys()])
+        os.replace(tmp, CSV_OUT)
 
 STOP = False
 def _sig(*a):
     global STOP; STOP = True
 signal.signal(signal.SIGTERM, _sig); signal.signal(signal.SIGINT, _sig)
 
-def main():
+def run_coin(coin):
+    """One loop per coin (own thread + own sqlite connection) so every coin gets its own ~2s poll cadence in the final 90s."""
     c = db()
-    log("START paper tracker (Polymarket US primary) pid=%d stake=$%.2f band=[%.2f,%.2f] window<%ds poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
-    for r in c.execute("SELECT * FROM markets WHERE status='watching' AND end_ts < ?", (now(),)).fetchall():
+    for r in c.execute("SELECT * FROM markets WHERE coin=? AND status='watching' AND end_ts < ?", (coin, now())).fetchall():
         finalize_window(c, r)
     last_resolve = 0; cur_start = None; row = None; done = False; last_err = 0
     while not STOP:
@@ -302,25 +323,34 @@ def main():
                 if row is not None: finalize_window(c, row)
                 cur_start, row, done = start, None, False
             if row is None:
-                row = ensure_market(c, start)
+                row = ensure_market(c, coin, start)
                 done = False     # keep polling after entry (post-entry bid tracking) until close
             left = start + WINDOW_SECS - t
             if RUN_UNTIL and t > RUN_UNTIL and 3 < (t - start) < 60:
-                resolve_pending(c); export_csv(c)
-                log("RUN_UNTIL reached, clean handoff exit at %.0fs into window" % (t - start)); break
+                resolve_pending(c, coin); export_csv(c)
+                log("RUN_UNTIL reached, clean handoff exit (%s) at %.0fs into window" % (coin, t - start)); break
             if row is not None and not done and STOP_POLL_SECS_LEFT < left < ENTRY_WINDOW_SECS:
                 try:
                     poll_and_maybe_enter(c, row)
                 except Exception as e:
-                    if now() - last_err > 10: log("poll error", repr(e)); last_err = now()
+                    if now() - last_err > 10: log("poll error", coin, repr(e)); last_err = now()
                 time.sleep(POLL_SECS)
             else:
                 time.sleep(1.0 if left > ENTRY_WINDOW_SECS + 2 else 0.25)
             if t - last_resolve > RESOLVE_CHECK_SECS:
-                last_resolve = t; resolve_pending(c)
+                last_resolve = t; resolve_pending(c, coin)
         except Exception as e:
-            log("loop error", repr(e)); traceback.print_exc(); time.sleep(3)
-    log("STOP signal received, exiting")
+            log("loop error", coin, repr(e)); traceback.print_exc(); time.sleep(3)
+
+def main():
+    db().close()    # create/migrate schema once before the coin threads start
+    log("START paper tracker (Polymarket US primary) pid=%d coins=%s stake=$%.2f band=[%.2f,%.2f] window<%ds poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), ",".join(ENABLED), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
+    ths = [threading.Thread(target=run_coin, args=(co,), name=co, daemon=True) for co in ENABLED if co in COINS]
+    for th in ths: th.start()
+    while any(th.is_alive() for th in ths) and not STOP: time.sleep(0.5)
+    if STOP:
+        for th in ths: th.join(timeout=5)
+    log("STOP signal received, exiting" if STOP else "all coin loops finished (handoff), exiting")
 
 if __name__ == "__main__":
     main()

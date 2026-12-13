@@ -1,81 +1,213 @@
 #!/usr/bin/env python3
-"""Summary of PAPER-TRADING results on Polymarket US BTC 5m Up/Down (read-only).  usage: summary.py [n_recent] [db_path]  (or env BTC5M_DB)"""
-import sqlite3, os, sys
+"""Summary of PAPER-TRADING results on Polymarket US 5m Up/Down markets: BTC, ETH, SOL (read-only; no real orders).
+
+usage: summary.py [n_recent] [db_path] [--coin BTC|ETH|SOL|ALL|EACH] [--since 'YYYY-MM-DD HH:MM'] [--dips]
+  n_recent   how many recent markets to list per coin (default 8)
+  db_path    sqlite file (or env BTC5M_DB); default data/btc5m_us.sqlite
+  --coin     one coin, ALL = all coins combined only, EACH (default) = one section per coin that has data + a COMBINED section
+  --since    report-period start, America/Chicago time. Adds a "since" column next to all-time and filters the dips / stop-loss replay
+             (the account balance and lowest balance are always all-time: balance = $100 + that coin's all-time net P&L)
+  --dips     also print the per-trade post-entry bid table
+Each coin is its own $100 paper account, $1 per trade, same strategy (best ask 0.75-0.85, <90s left, fee theta 0.11).
+"""
+import sqlite3, os, sys, time
 from datetime import datetime
-DB = os.environ.get("BTC5M_DB") or (sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "btc5m_us.sqlite"))
+from zoneinfo import ZoneInfo
+CT = ZoneInfo("America/Chicago")
+THETA = 0.11            # sell-fee coefficient for the stop-loss replay (same app Tier 1 fee as entries)
+START_BAL = 100.0
+COINS = ["BTC", "ETH", "SOL"]
+
+# ---- args ----
+a = sys.argv[1:]; pos = []; coin_arg = "EACH"; since_s = None; show_dips = False; i = 0
+while i < len(a):
+    if a[i] == "--coin": coin_arg = a[i + 1].upper(); i += 2
+    elif a[i] == "--since": since_s = a[i + 1]; i += 2
+    elif a[i] == "--dips": show_dips = True; i += 1
+    else: pos.append(a[i]); i += 1
+n_recent = int(pos[0]) if pos else 8
+DB = os.environ.get("BTC5M_DB") or (pos[1] if len(pos) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "btc5m_us.sqlite"))
+since_ts = None
+if since_s:
+    fmt = "%Y-%m-%d %H:%M" if len(since_s) <= 16 else "%Y-%m-%d %H:%M:%S"
+    since_ts = datetime.strptime(since_s, fmt).replace(tzinfo=CT).timestamp()
+
 c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
-q = lambda s, *a: c.execute(s, a).fetchall()
+q = lambda s, *x: c.execute(s, x).fetchall()
+mcols = {r[1] for r in c.execute("PRAGMA table_info(markets)")}
+has_coin = "coin" in mcols
 def pct(x): return "n/a" if x is None else "%.1f%%" % (100 * x)
+def money(x): return ("-$%.2f" if x < -0.005 else "+$%.2f") % abs(x)
+fct = lambda t: datetime.fromtimestamp(t, CT).strftime("%Y-%m-%d %H:%M CT")
+f2 = lambda x: "-" if x is None else "%.2f" % x
 
-trades = q("SELECT * FROM markets WHERE status='trade'")
-res = [t for t in trades if t["won"] is not None]
-pend = len(trades) - len(res)
-wins = sum(1 for t in res if t["won"]); losses = len(res) - wins
-staked = sum(t["stake"] for t in res); gross = sum(t["pnl_gross"] for t in res)
-fees = sum(t["fee"] for t in res); net = sum(t["pnl"] for t in res)
-avg_entry = sum(t["entry_ask"] for t in res) / len(res) if res else None
-avg_fee_ps = sum(t["fee"] / t["shares"] for t in res) / len(res) if res else None
-cnt = lambda st: q("SELECT COUNT(*) n FROM markets WHERE status=?", st)[0]["n"]
-total = q("SELECT COUNT(*) n FROM markets")[0]["n"]
-first = q("SELECT MIN(start_ts) a, MAX(start_ts) b FROM markets")[0]
-print("=== BTC 5m Up/Down PAPER TRADING on Polymarket US (no real orders) ===")
-if first["a"]:
-    f = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M %Z")
-    print("Markets watched: %d  (%s -> %s local)" % (total, f(first["a"]), f(first["b"])))
-print("Trades: %d   resolved: %d   pending resolution: %d" % (len(trades), len(res), pend))
-print("Wins: %d   Losses: %d   Win rate: %s" % (wins, losses, pct(wins / len(res) if res else None)))
-print("Avg entry price (ask): %s" % ("n/a" if avg_entry is None else "%.4f" % avg_entry))
-print("BREAKEVEN win rate: %s (= avg entry, no fees)   |   %s incl. avg taker fee of %s/share" % (
-    pct(avg_entry), pct(avg_entry + avg_fee_ps) if res else "n/a", "n/a" if avg_fee_ps is None else "$%.4f" % avg_fee_ps))
-print("Total staked: $%.2f   Gross P&L: $%+.4f   Fees: $%.4f   NET P&L: $%+.4f   ROI (net/staked): %s" % (staked, gross, fees, net, pct(net / staked if staked else None)))
-print("   (ROI gross of fees: %s;  fee theta used per trade, default 0.11 = Polymarket US app Tier 1)" % pct(gross / staked if staked else None))
-if res:
-    print("   Net P&L under alternative fee coefficients:")
-    for name, th, mult in (("no fee", 0, 1), ("API theta 0.0695 (no rebate)", 0.0695, 1), ("API 0.0695 with 70% rebate", 0.0695, 0.3), ("app Tier 1 theta 0.11", 0.11, 1)):
-        p = sum(t["pnl_gross"] - th * mult * t["shares"] * t["entry_ask"] * (1 - t["entry_ask"]) for t in res)
-        print("      %-30s net $%+.4f  ROI %s" % (name, p, pct(p / staked)))
-print("No-trade markets: %d   incomplete (not fully observed): %d   currently watching: %d" % (cnt("no_trade"), cnt("incomplete"), cnt("watching")))
-if trades:
-    print("Trades where size at best ask < $1 (would need to walk the book): %d   avg spread at entry: %s" % (
-        sum(1 for t in trades if t["fillable_at_best"] == 0), "%.3f" % (sum(t["spread"] or 0 for t in trades) / len(trades))))
-cm = [t for t in trades if t["com_entry_ask"] is not None]
-if cm: print("Secondary venue (polymarket.com) same-side ask at entry: avg %.3f vs Polymarket US avg %.3f (n=%d)" % (
-    sum(t["com_entry_ask"] for t in cm) / len(cm), sum(t["entry_ask"] for t in cm) / len(cm), len(cm)))
-dis = q("SELECT COUNT(*) n FROM markets WHERE outcome IN ('Up','Down') AND com_outcome IN ('Up','Down') AND outcome<>com_outcome")[0]["n"]
-print("US vs .com settlement disagreements: %d" % dis)
+allrows = [dict(r) for r in q("SELECT * FROM markets ORDER BY start_ts")]
+for r in allrows: r["coin"] = (r.get("coin") or "BTC") if has_coin else "BTC"
+now_ts = time.time()
 
-def table(title, groups):
-    print("\n-- %s --" % title)
-    print("%-11s %6s %5s %6s %8s %9s %9s %8s" % ("", "trades", "wins", "win%", "avgEntry", "staked", "netP&L", "netROI"))
-    for label, r in groups:
-        if not r: print("%-11s %6d" % (label, 0)); continue
-        w = sum(t["won"] for t in r); st = sum(t["stake"] for t in r); p = sum(t["pnl"] for t in r)
-        print("%-11s %6d %5d %6s %8.4f %9.2f %+9.4f %8s" % (label, len(r), w, pct(w / len(r)), sum(t["entry_ask"] for t in r) / len(r), st, p, pct(p / st)))
-table("By side", [(s, [t for t in res if t["side"] == s]) for s in ("Up", "Down")])
-bk = [(0.75, 0.78), (0.78, 0.80), (0.80, 0.82), (0.82, 0.8501)]
-table("By entry-price bucket (best ask)", [("%.2f-%.2f" % (lo, min(hi, 0.85)), [t for t in res if lo <= t["entry_ask"] + 1e-9 < hi]) for lo, hi in bk])
+def stats(rows_):
+    """rows_ = markets (dicts) for the period -> dict of table numbers"""
+    tr = [t for t in rows_ if t["status"] == "trade"]
+    res = [t for t in tr if t["won"] is not None]
+    w = sum(1 for t in res if t["won"]); st = sum(t["stake"] for t in res); net = sum(t["pnl"] for t in res)
+    gross = sum(t["pnl_gross"] for t in res); fees = sum(t["fee"] for t in res)
+    avg = sum(t["entry_ask"] for t in res) / len(res) if res else None
+    afee = sum(t["fee"] / t["shares"] for t in res) / len(res) if res else None
+    return dict(tr=tr, res=res, pend=len(tr) - len(res), w=w, l=len(res) - w, st=st, net=net, gross=gross, fees=fees, avg=avg,
+                be=(avg + afee) if res else None, roi=(net / st if st else None), notrade=sum(1 for t in rows_ if t["status"] == "no_trade"),
+                incomplete=sum(1 for t in rows_ if t["status"] == "incomplete"), watching=sum(1 for t in rows_ if t["status"] == "watching"))
 
-n = int(sys.argv[1]) if len(sys.argv) > 1 else 8
-print("\n-- Last %d markets (local time) --" % n)
-for r in q("SELECT * FROM markets ORDER BY start_ts DESC LIMIT ?", n)[::-1]:
-    t = datetime.fromtimestamp(r["start_ts"]).strftime("%H:%M")
-    if r["status"] == "trade":
-        print("%s trade     %-5s ask=%.2f bid=%s size@ask=%.0f left=%.0fs fee=%.4f outcome=%s net=%s" % (t, r["side"], r["entry_ask"], r["entry_bid"], r["size_at_ask"], r["secs_left_entry"], r["fee"], r["outcome"], "%+.3f" % r["pnl"] if r["pnl"] is not None else "pending"))
-    else:
-        print("%s %-9s last US up ask=%s down ask=%s outcome=%s" % (t, r["status"], r["last_up_ask"], r["last_down_ask"], r["outcome"]))
+def coverage(rows_, t0):
+    """observed (status trade/no_trade = polled in the entry window) vs missed, over every 5-min window from t0 to the last completed one"""
+    last_done = int((now_ts - 300) // 300 * 300)       # start of the last window that has fully closed
+    if not rows_ and t0 is None: return (0, 0, 0)
+    first = int(-(-t0 // 300) * 300) if t0 is not None else rows_[0]["start_ts"]
+    if since_ts is None or t0 is None: first = min(r["start_ts"] for r in rows_) if rows_ else first
+    exp = max(0, (last_done - first) // 300 + 1) if last_done >= first else 0
+    obs = sum(1 for r in rows_ if r["status"] in ("trade", "no_trade") and first <= r["start_ts"] <= last_done)
+    return (obs, max(0, exp - obs), exp)
 
-# ---- Post-entry bid path (how far our side's best bid moved after entry, until close) ----
-cols = {r[1] for r in c.execute("PRAGMA table_info(markets)")}
-if "post_min_bid" in cols:
-    tracked = [t for t in res if t["post_min_bid"] is not None and (t["n_post_polls"] or 0) > 0]
-    print("\n-- Post-entry dips (our side's best bid after entry; tracked on %d of %d resolved trades) --" % (len(tracked), len(res)))
-    tw = [t for t in tracked if t["won"]]; tl = [t for t in tracked if not t["won"]]
-    for th in (0.70, 0.60, 0.50):
-        print("Wins that dipped below %.0fc before recovering: %d of %d   | losses that were below %.0fc at some point: %d of %d" % (
-            th * 100, sum(1 for t in tw if t["post_min_bid"] < th - 1e-9), len(tw), th * 100, sum(1 for t in tl if t["post_min_bid"] < th - 1e-9), len(tl)))
-    print("%-16s %-5s %5s %7s %7s %7s %7s %6s" % ("market (local)", "side", "entry", "minBid", "@secsL", "maxBid", "lastBid", "result"))
-    for t in q("SELECT * FROM markets WHERE status='trade' AND post_min_bid IS NOT NULL ORDER BY start_ts"):
-        f2 = lambda x: "-" if x is None else "%.2f" % x
-        print("%-16s %-5s %5.2f %7s %7s %7s %7s %6s" % (datetime.fromtimestamp(t["start_ts"]).strftime("%m-%d %H:%M"), t["side"], t["entry_ask"],
-              f2(t["post_min_bid"]), "-" if t["post_min_secs_left"] is None else "%.0f" % t["post_min_secs_left"], f2(t["post_max_bid"]), f2(t["post_last_bid"]),
-              "WON" if t["won"] else ("LOST" if t["won"] is not None else "pend")))
+def balance_path(rows_):
+    """chronological resolved-trade P&L -> (current balance, lowest balance, highest)"""
+    bal = lo = hi = START_BAL
+    for t in sorted((t for t in rows_ if t["status"] == "trade" and t["won"] is not None), key=lambda t: t["start_ts"]):
+        bal += t["pnl"]; lo = min(lo, bal); hi = max(hi, bal)
+    return bal, lo, hi
+
+def get_polls(slug_list):
+    out = {}
+    for k in range(0, len(slug_list), 200):
+        part = slug_list[k:k + 200]
+        for r in c.execute("SELECT slug, ts, secs_left, up_bid, down_bid FROM polls WHERE slug IN (%s) ORDER BY slug, ts" % ",".join("?" * len(part)), part):
+            out.setdefault(r["slug"], []).append((r["ts"], r["secs_left"], r["up_bid"], r["down_bid"]))
+    return out
+
+def stoploss_replay(res, title):
+    """Replay every resolved trade that has post-entry polls: exit at the bid of the first post-entry poll at or below the level
+    (the real, gapped bid -- not the level) minus a sell fee THETA*shares*p*(1-p). Otherwise keep the actual outcome."""
+    pl = get_polls([t["slug"] for t in res])
+    tracked = []
+    for t in res:
+        path = []
+        for ts, sl, ub, db_ in pl.get(t["slug"], []):
+            if ts <= t["entry_ts"] + 1e-6: continue
+            b = ub if t["side"] == "Up" else db_
+            if b is not None: path.append(b)
+        if path: tracked.append((t, path))
+    print("\n-- Stop-loss replay (%s) --" % title)
+    print("Trades with post-entry polls: %d of %d resolved. Exit = bid of the first poll <= level (gapped price) less sell fee (theta %.2f); else actual outcome." % (len(tracked), len(res), THETA))
+    if not tracked: print("   (no tracked trades yet)"); return
+    base = sum(t["pnl"] for t, _ in tracked)
+    print("No stop on these %d trades: net %s (%d wins / %d losses)" % (len(tracked), money(base), sum(1 for t, _ in tracked if t["won"]), sum(1 for t, _ in tracked if not t["won"])))
+    print("%-6s %9s %9s %8s %11s %11s %10s %9s" % ("stop", "net P&L", "vs no stop", "stopped", "winners cut", "losers cut", "avg exit", "avg exit"))
+    print("%-6s %9s %9s %8s %11s %11s %10s %9s" % ("level", "", "", "trades", "(would win)", "(would lose)", "(all)", "(winners)"))
+    for k in range(0, 9):
+        lv = round(0.30 + 0.05 * k, 2); net = 0.0; ex = []; exw = []; wc = lc = 0
+        for t, path in tracked:
+            hit = next((b for b in path if b <= lv + 1e-9), None)
+            if hit is None: net += t["pnl"]; continue
+            sh = t["shares"]; net += hit * sh - t["stake"] - t["fee"] - THETA * sh * hit * (1 - hit)
+            ex.append(hit)
+            if t["won"]: wc += 1; exw.append(hit)
+            else: lc += 1
+        print("%-6.2f %9s %9s %8d %11d %11d %10s %9s" % (lv, money(net), "%+.2f" % (net - base), len(ex), wc, lc,
+              "-" if not ex else "%.3f" % (sum(ex) / len(ex)), "-" if not exw else "%.3f" % (sum(exw) / len(exw))))
+
+def section(label, coin_list, show_recent):
+    rows_all = [r for r in allrows if r["coin"] in coin_list]
+    if not rows_all and len(coin_list) == 1:
+        print("\n=============== %s: no markets recorded yet ===============" % label); return
+    rows_p = [r for r in rows_all if since_ts is None or r["start_ts"] >= since_ts]
+    A = stats(rows_all); P = stats(rows_p) if since_ts is not None else None
+    t0 = min((r["start_ts"] for r in rows_all), default=None)
+    # coverage: all-time from first recorded market of the coin; period from --since
+    sumcov = lambda lst: tuple(sum(x[k] for x in lst) for k in range(3))
+    covA = sumcov([coverage([r for r in rows_all if r["coin"] == co], None) for co in coin_list])
+    covP = sumcov([coverage([r for r in rows_p if r["coin"] == co], since_ts) for co in coin_list]) if since_ts is not None else None
+    nacc = len(coin_list)
+    bal = lo = hi = 0.0
+    for co in coin_list:
+        b, l_, h_ = balance_path([r for r in rows_all if r["coin"] == co]); bal += b; lo += l_; hi += h_
+    if nacc > 1:    # combined lowest = sum of per-coin lows is a lower bound only; compute properly on merged timeline
+        b = lo2 = START_BAL * nacc; hi2 = b
+        for t in sorted((t for t in rows_all if t["status"] == "trade" and t["won"] is not None), key=lambda t: t["start_ts"]):
+            b += t["pnl"]; lo2 = min(lo2, b); hi2 = max(hi2, b)
+        lo, hi = lo2, hi2
+    start = START_BAL * nacc
+    print("\n=============== %s  (%s) ===============" % (label, "own $%d paper account" % START_BAL if nacc == 1 else "%d accounts, $%d total start" % (nacc, start)))
+    if t0: print("Markets recorded: %d  (%s -> %s)" % (len(rows_all), fct(t0), fct(max(r["start_ts"] for r in rows_all))))
+    cols = [("All-time", A, covA)] if P is None else [("Since " + since_s + " CT", P, covP), ("All-time", A, covA)]
+    def cell(fn): return [fn(s, cv) for _, s, cv in cols]
+    lines = [
+        ("Account balance (all-time, start $%d)" % start, ["$%.2f" % bal] if P is None else ["$%.2f (%+.2f)" % (bal, P["net"]), "$%.2f" % bal]),
+        ("Lowest / highest balance so far (all-time)", ["$%.2f / $%.2f" % (lo, hi)] * len(cols)),
+        ("Trades (resolved)", cell(lambda s, cv: "%d" % len(s["res"]) + ("  (+%d pending)" % s["pend"] if s["pend"] else ""))),
+        ("Wins / losses", cell(lambda s, cv: "%d / %d" % (s["w"], s["l"]))),
+        ("Win rate", cell(lambda s, cv: pct(s["w"] / len(s["res"]) if s["res"] else None))),
+        ("Total staked", cell(lambda s, cv: "$%.2f" % s["st"])),
+        ("Net P&L after app fees", cell(lambda s, cv: money(s["net"]))),
+        ("ROI", cell(lambda s, cv: pct(s["roi"]))),
+        ("Average entry", cell(lambda s, cv: "n/a" if s["avg"] is None else "%.3f" % s["avg"])),
+        ("Breakeven win rate with fees", cell(lambda s, cv: pct(s["be"]))),
+        ("No-trade markets", cell(lambda s, cv: "%d" % s["notrade"])),
+        ("Markets observed / missed (of windows)", cell(lambda s, cv: "%d / %d of %d" % cv)),
+    ]
+    w0 = max(len(l_[0]) for l_ in lines)
+    print("%-*s | %s" % (w0, "", " | ".join("%-24s" % h for h, _, _ in cols)))
+    for name, vals in lines: print("%-*s | %s" % (w0, name, " | ".join("%-24s" % v for v in vals)))
+    S = P if P is not None else A
+    print("(Gross P&L %s, fees $%.4f, incomplete markets %d, still watching %d%s)" % (money(S["gross"]), S["fees"], S["incomplete"], S["watching"], "; period shown above" if P is not None else ""))
+    res = S["res"]
+    if res:
+        print("Net P&L under alternative fee coefficients:")
+        for name, th, mult in (("no fee", 0, 1), ("API theta 0.0695 (no rebate)", 0.0695, 1), ("API 0.0695 with 70% rebate", 0.0695, 0.3), ("app Tier 1 theta 0.11", 0.11, 1)):
+            p = sum(t["pnl_gross"] - th * mult * t["shares"] * t["entry_ask"] * (1 - t["entry_ask"]) for t in res)
+            print("      %-30s net %s  ROI %s" % (name, money(p), pct(p / S["st"])))
+        print("Trades where size at best ask < $1: %d   avg spread at entry: %s" % (sum(1 for t in S["tr"] if t["fillable_at_best"] == 0),
+              "%.3f" % (sum(t["spread"] or 0 for t in S["tr"]) / len(S["tr"]))))
+
+    def table(title, groups):
+        print("\n-- %s%s --" % (title, "" if P is None else " (since %s CT)" % since_s))
+        print("%-11s %6s %5s %6s %8s %9s %9s %8s" % ("", "trades", "wins", "win%", "avgEntry", "staked", "netP&L", "netROI"))
+        for lab, r in groups:
+            if not r: print("%-11s %6d" % (lab, 0)); continue
+            w = sum(t["won"] for t in r); st = sum(t["stake"] for t in r); p = sum(t["pnl"] for t in r)
+            print("%-11s %6d %5d %6s %8.4f %9.2f %+9.4f %8s" % (lab, len(r), w, pct(w / len(r)), sum(t["entry_ask"] for t in r) / len(r), st, p, pct(p / st)))
+    table("By side", [(s_, [t for t in res if t["side"] == s_]) for s_ in ("Up", "Down")])
+    bk = [(0.75, 0.78), (0.78, 0.80), (0.80, 0.82), (0.82, 0.8501)]
+    table("By entry-price bucket (best ask)", [("%.2f-%.2f" % (lo_, min(hi_, 0.85)), [t for t in res if lo_ <= t["entry_ask"] + 1e-9 < hi_]) for lo_, hi_ in bk])
+    if len(coin_list) > 1:
+        table("By coin", [(co, [t for t in res if t["coin"] == co]) for co in coin_list])
+
+    # post-entry dips
+    if "post_min_bid" in mcols:
+        tracked = [t for t in res if t["post_min_bid"] is not None and (t["n_post_polls"] or 0) > 0]
+        print("\n-- Post-entry dips (our side's best bid after entry; tracked on %d of %d resolved trades%s) --" % (len(tracked), len(res), "" if P is None else ", period only"))
+        tw = [t for t in tracked if t["won"]]; tl = [t for t in tracked if not t["won"]]
+        for th in (0.70, 0.60, 0.50):
+            print("Wins that dipped below %.0fc before recovering: %d of %d   | losses that were below %.0fc at some point: %d of %d" % (
+                th * 100, sum(1 for t in tw if t["post_min_bid"] < th - 1e-9), len(tw), th * 100, sum(1 for t in tl if t["post_min_bid"] < th - 1e-9), len(tl)))
+        if show_dips:
+            print("%-16s %-4s %-5s %5s %7s %7s %7s %7s %6s" % ("market (CT)", "coin", "side", "entry", "minBid", "@secsL", "maxBid", "lastBid", "result"))
+            for t in sorted(S["tr"], key=lambda t: t["start_ts"]):
+                if t["post_min_bid"] is None: continue
+                print("%-16s %-4s %-5s %5.2f %7s %7s %7s %7s %6s" % (datetime.fromtimestamp(t["start_ts"], CT).strftime("%m-%d %H:%M"), t["coin"], t["side"], t["entry_ask"],
+                      f2(t["post_min_bid"]), "-" if t["post_min_secs_left"] is None else "%.0f" % t["post_min_secs_left"], f2(t["post_max_bid"]), f2(t["post_last_bid"]),
+                      "WON" if t["won"] else ("LOST" if t["won"] is not None else "pend")))
+    stoploss_replay(res, label + (" since %s CT" % since_s if P is not None else " all-time"))
+    if show_recent and len(coin_list) == 1:
+        print("\n-- Last %d %s markets (CT) --" % (n_recent, coin_list[0]))
+        for r in rows_all[-n_recent:]:
+            tm = datetime.fromtimestamp(r["start_ts"], CT).strftime("%H:%M")
+            if r["status"] == "trade":
+                print("%s trade     %-5s ask=%.2f bid=%s size@ask=%.0f left=%.0fs fee=%.4f outcome=%s net=%s" % (tm, r["side"], r["entry_ask"], r["entry_bid"], r["size_at_ask"], r["secs_left_entry"], r["fee"], r["outcome"], "%+.3f" % r["pnl"] if r["pnl"] is not None else "pending"))
+            else:
+                print("%s %-9s last US up ask=%s down ask=%s outcome=%s" % (tm, r["status"], r["last_up_ask"], r["last_down_ask"], r["outcome"]))
+
+print("=== 5m Up/Down PAPER TRADING on Polymarket US (no real orders) | db=%s | now %s%s ===" % (DB, datetime.now(CT).strftime("%Y-%m-%d %H:%M CT"), "" if not since_s else " | period since " + since_s + " CT"))
+have = [co for co in COINS if any(r["coin"] == co for r in allrows)]
+if coin_arg in COINS: section(coin_arg, [coin_arg], True)
+elif coin_arg == "ALL": section("COMBINED (BTC+ETH+SOL)", have or ["BTC"], False)
+else:
+    for co in COINS: section(co, [co], True)
+    if len(have) > 1: section("COMBINED (%s)" % "+".join(have), have, False)
