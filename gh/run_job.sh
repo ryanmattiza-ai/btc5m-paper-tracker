@@ -22,7 +22,15 @@ sync_data() {
   git diff --cached --quiet || git commit -q -m "data: $1 $(date -u +%FT%TZ) [run ${GITHUB_RUN_ID}]"
   for i in 1 2 3 4 5 6; do
     git push -q origin HEAD:main && return 0
-    git pull -q --rebase -X theirs origin main || git rebase --abort
+    # someone else (a code push) moved main: take their tree, put our data files back on top, recommit. (The old
+    # 'git pull --rebase' failed on the dirty working tree, because tracker.py rewrites data/markets_us.csv continuously.)
+    if git fetch -q origin main; then
+      mkdir -p work/keep; cp data/btc5m_us.sql data/markets_us.csv work/keep/ 2>/dev/null; cp logs/tracker_latest.log logs/runner_status.txt work/keep/ 2>/dev/null
+      git reset -q --hard origin/main
+      cp work/keep/btc5m_us.sql work/keep/markets_us.csv data/ 2>/dev/null; cp work/keep/tracker_latest.log work/keep/runner_status.txt logs/ 2>/dev/null
+      git add data/btc5m_us.sql data/markets_us.csv logs/tracker_latest.log logs/runner_status.txt
+      git diff --cached --quiet || git commit -q -m "data: $1 $(date -u +%FT%TZ) [run ${GITHUB_RUN_ID}] (re-based on new main)"
+    fi
     sleep $((i * 3))
   done
   echo "push failed after retries"; return 1
