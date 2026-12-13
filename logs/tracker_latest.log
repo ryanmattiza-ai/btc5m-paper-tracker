@@ -118,3 +118,6 @@
 2026-12-13 10:20:22 RESOLVED (no trade) cpc-btc-updown-5m-2026-12-13-1615z outcome=Down (.com=None)
 2026-12-13 10:25:00 NO_TRADE cpc-btc-updown-5m-2026-12-13-1620z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=41)
 2026-12-13 10:25:00 WATCH cpc-btc-updown-5m-2026-12-13-1625z Dec 13, 11:25AM - 11:30AM | .com: btc-updown-5m-1797179100 theta_mkt=0.11
+2026-12-13 10:25:22 RESOLVED (no trade) cpc-btc-updown-5m-2026-12-13-1620z outcome=Down (.com=None)
+2026-12-13 10:30:00 NO_TRADE cpc-btc-updown-5m-2026-12-13-1625z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=41)
+2026-12-13 10:30:00 WATCH cpc-btc-updown-5m-2026-12-13-1630z Dec 13, 11:30AM - 11:35AM | .com: btc-updown-5m-1797179400 theta_mkt=0.11
