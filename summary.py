@@ -57,12 +57,13 @@ def stats(rows_):
                 be=(avg + afee) if res else None, roi=(net / st if st else None), notrade=sum(1 for t in rows_ if t["status"] == "no_trade"),
                 incomplete=sum(1 for t in rows_ if t["status"] == "incomplete"), watching=sum(1 for t in rows_ if t["status"] == "watching"))
 
-def coverage(rows_, t0):
+def coverage(rows_, t0, floor=None):
     """observed (status trade/no_trade = polled in the entry window) vs missed, over every 5-min window from t0 to the last completed one"""
     last_done = int((now_ts - 300) // 300 * 300)       # start of the last window that has fully closed
     if not rows_ and t0 is None: return (0, 0, 0)
     first = int(-(-t0 // 300) * 300) if t0 is not None else rows_[0]["start_ts"]
     if since_ts is None or t0 is None: first = min(r["start_ts"] for r in rows_) if rows_ else first
+    if floor is not None: first = max(first, int(floor))      # a coin has no windows before its first recorded market
     exp = max(0, (last_done - first) // 300 + 1) if last_done >= first else 0
     obs = sum(1 for r in rows_ if r["status"] in ("trade", "no_trade") and first <= r["start_ts"] <= last_done)
     return (obs, max(0, exp - obs), exp)
@@ -123,7 +124,7 @@ def section(label, coin_list, show_recent):
     # coverage: all-time from first recorded market of the coin; period from --since
     sumcov = lambda lst: tuple(sum(x[k] for x in lst) for k in range(3))
     covA = sumcov([coverage([r for r in rows_all if r["coin"] == co], None) for co in coin_list])
-    covP = sumcov([coverage([r for r in rows_p if r["coin"] == co], since_ts) for co in coin_list]) if since_ts is not None else None
+    covP = sumcov([coverage([r for r in rows_p if r["coin"] == co], since_ts, min((r["start_ts"] for r in rows_all if r["coin"] == co), default=None)) for co in coin_list]) if since_ts is not None else None
     nacc = len(coin_list)
     bal = lo = hi = 0.0
     for co in coin_list:
