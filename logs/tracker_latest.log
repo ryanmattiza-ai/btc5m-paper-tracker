@@ -83,3 +83,6 @@
 2026-12-13 09:23:41 TRADE cpc-btc-updown-5m-2026-12-13-1520z Down ask=0.75 bid=0.74 size@ask=260.0 left=78.7s shares=1.3333 fee=$0.0275 | .com ask=0.83 | btc=47945.895
 2026-12-13 09:25:00 WATCH cpc-btc-updown-5m-2026-12-13-1525z Dec 13, 10:25AM - 10:30AM | .com: btc-updown-5m-1797175500 theta_mkt=0.11
 2026-12-13 09:25:19 RESOLVED cpc-btc-updown-5m-2026-12-13-1520z side=Down outcome=Down WON gross=+0.3333 fee=0.0275 net=+0.3058 (.com outcome=None)
+2026-12-13 09:30:00 NO_TRADE cpc-btc-updown-5m-2026-12-13-1525z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=41)
+2026-12-13 09:30:00 WATCH cpc-btc-updown-5m-2026-12-13-1530z Dec 13, 10:30AM - 10:35AM | .com: btc-updown-5m-1797175800 theta_mkt=0.11
+2026-12-13 09:30:19 RESOLVED (no trade) cpc-btc-updown-5m-2026-12-13-1525z outcome=Down (.com=None)
