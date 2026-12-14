@@ -380,3 +380,12 @@
 2026-12-14 11:50:17 RESOLVED (no trade) SOL cpcsol-sol-updown-5m-2026-12-14-1745z outcome=Down (.com=None)
 2026-12-14 11:50:21 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-14-1745z outcome=Down (.com=None)
 2026-12-14 11:50:22 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-14-1745z outcome=Down (.com=None)
+2026-12-14 11:53:34 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-14-1750z Down ask=0.85 bid=0.84 size@ask=1.0 left=85.8s shares=1.1765 fee=$0.0165 | .com ask=None | spot=1442.2
+2026-12-14 11:53:58 TRADE[A] SOL cpcsol-sol-updown-5m-2026-12-14-1750z Down ask=0.84 bid=0.8 size@ask=27.0 left=61.3s shares=1.1905 fee=$0.0176 | .com ask=None | spot=56.875
+2026-12-14 11:55:00 WATCH ETH cpceth-eth-updown-5m-2026-12-14-1755z Dec 14, 12:55PM - 1:00PM | .com: None theta_mkt=0.11
+2026-12-14 11:55:00 NO_TRADE BTC cpc-btc-updown-5m-2026-12-14-1750z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=42)
+2026-12-14 11:55:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-14-1755z Dec 14, 12:55PM - 1:00PM | .com: None theta_mkt=0.11
+2026-12-14 11:55:00 WATCH BTC cpc-btc-updown-5m-2026-12-14-1755z Dec 14, 12:55PM - 1:00PM | .com: btc-updown-5m-1797270900 theta_mkt=0.11
+2026-12-14 11:55:18 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-14-1750z outcome=Down (.com=None)
+2026-12-14 11:55:21 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-14-1750z side=Down outcome=Down WON gross=+0.1905 fee=0.0176 net=+0.1729 (.com outcome=None)
+2026-12-14 11:55:25 RESOLVED ETH cpceth-eth-updown-5m-2026-12-14-1750z side=Down outcome=Down WON gross=+0.1765 fee=0.0165 net=+0.1600 (.com outcome=None)
