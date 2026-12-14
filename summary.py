@@ -8,7 +8,10 @@ usage: summary.py [n_recent] [db_path] [--coin BTC|ETH|SOL|ALL|EACH] [--since 'Y
   --since    report-period start, America/Chicago time. Adds a "since" column next to all-time and filters the dips / stop-loss replay
              (the account balance and lowest balance are always all-time: balance = $100 + that coin's all-time net P&L)
   --dips     also print the per-trade post-entry bid table
-Each coin is its own $100 paper account, $1 per trade, same strategy (best ask 0.75-0.85, <90s left, fee theta 0.11).
+Each coin is its own $100 paper account, $1 per trade. Strategy = Rule A (<90s left, best ask 0.75-0.85) + FALLBACK (if A has not traded: <60s left,
+first side with best ask > 0.80, no cap); both go into the same account. markets.source = 'A' | 'F' (NULL = A). Reports show combined totals, a by-source
+breakdown, fallback trades by entry bucket (0.80-0.85 / 0.85-0.90 / 0.90-0.95 / 0.95-0.99, + the ask=0.99 count and <=0.95 / <=0.90 cap variants), dips and
+the stop-loss replay for all trades and for fallback trades alone.
 """
 import sqlite3, os, sys, time
 from datetime import datetime
@@ -42,7 +45,9 @@ fct = lambda t: datetime.fromtimestamp(t, CT).strftime("%Y-%m-%d %H:%M CT")
 f2 = lambda x: "-" if x is None else "%.2f" % x
 
 allrows = [dict(r) for r in q("SELECT * FROM markets ORDER BY start_ts")]
-for r in allrows: r["coin"] = (r.get("coin") or "BTC") if has_coin else "BTC"
+for r in allrows:
+    r["coin"] = (r.get("coin") or "BTC") if has_coin else "BTC"
+    r["source"] = (r.get("source") or "A") if r["status"] == "trade" else None
 now_ts = time.time()
 
 def stats(rows_):
@@ -114,6 +119,10 @@ def stoploss_replay(res, title):
         print("%-6.2f %9s %9s %8d %11d %11d %10s %9s" % (lv, money(net), "%+.2f" % (net - base), len(ex), wc, lc,
               "-" if not ex else "%.3f" % (sum(ex) / len(ex)), "-" if not exw else "%.3f" % (sum(exw) / len(exw))))
 
+def srcline(s, src):
+    r = [t for t in s["res"] if t["source"] == src]; pend = sum(1 for t in s["tr"] if t["won"] is None and t["source"] == src)
+    return "%d / %s%s" % (len(r), money(sum(t["pnl"] for t in r)), " (+%d pend)" % pend if pend else "")
+
 def section(label, coin_list, show_recent):
     rows_all = [r for r in allrows if r["coin"] in coin_list]
     if not rows_all and len(coin_list) == 1:
@@ -145,6 +154,8 @@ def section(label, coin_list, show_recent):
         ("Trades (resolved)", cell(lambda s, cv: "%d" % len(s["res"]) + ("  (+%d pending)" % s["pend"] if s["pend"] else ""))),
         ("Wins / losses", cell(lambda s, cv: "%d / %d" % (s["w"], s["l"]))),
         ("Win rate", cell(lambda s, cv: pct(s["w"] / len(s["res"]) if s["res"] else None))),
+        ("  of which Rule A (trades / net)", cell(lambda s, cv: srcline(s, "A"))),
+        ("  of which Fallback (trades / net)", cell(lambda s, cv: srcline(s, "F"))),
         ("Total staked", cell(lambda s, cv: "$%.2f" % s["st"])),
         ("Net P&L after app fees", cell(lambda s, cv: money(s["net"]))),
         ("ROI", cell(lambda s, cv: pct(s["roi"]))),
@@ -175,8 +186,16 @@ def section(label, coin_list, show_recent):
             w = sum(t["won"] for t in r); st = sum(t["stake"] for t in r); p = sum(t["pnl"] for t in r)
             print("%-11s %6d %5d %6s %8.4f %9.2f %+9.4f %8s" % (lab, len(r), w, pct(w / len(r)), sum(t["entry_ask"] for t in r) / len(r), st, p, pct(p / st)))
     table("By side", [(s_, [t for t in res if t["side"] == s_]) for s_ in ("Up", "Down")])
+    resA = [t for t in res if t["source"] == "A"]; resF = [t for t in res if t["source"] == "F"]
+    table("By source (A = band rule, F = fallback, TOTAL = same account)", [("A", resA), ("F fallback", resF), ("TOTAL", res)])
     bk = [(0.75, 0.78), (0.78, 0.80), (0.80, 0.82), (0.82, 0.8501)]
-    table("By entry-price bucket (best ask)", [("%.2f-%.2f" % (lo_, min(hi_, 0.85)), [t for t in res if lo_ <= t["entry_ask"] + 1e-9 < hi_]) for lo_, hi_ in bk])
+    table("Rule A by entry-price bucket (best ask)", [("%.2f-%.2f" % (lo_, min(hi_, 0.85)), [t for t in resA if lo_ <= t["entry_ask"] + 1e-9 < hi_]) for lo_, hi_ in bk])
+    fb = [("0.80-0.85", [t for t in resF if t["entry_ask"] <= 0.85 + 1e-9]), ("0.85-0.90", [t for t in resF if 0.85 + 1e-9 < t["entry_ask"] <= 0.90 + 1e-9]),
+          ("0.90-0.95", [t for t in resF if 0.90 + 1e-9 < t["entry_ask"] <= 0.95 + 1e-9]), ("0.95-0.99", [t for t in resF if t["entry_ask"] > 0.95 + 1e-9]),
+          ("  ask=0.99", [t for t in resF if t["entry_ask"] >= 0.99 - 1e-9]), ("  cap<=0.95", [t for t in resF if t["entry_ask"] <= 0.95 + 1e-9]),
+          ("  cap<=0.90", [t for t in resF if t["entry_ask"] <= 0.90 + 1e-9])]
+    table("FALLBACK by entry-price bucket (0.80-0.85 stays empty: asks <=0.85 trigger Rule A first; the last 3 rows are what-if subsets, not extra trades)", fb)
+    print("Fallback trades with size at best ask < $1: %d of %d" % (sum(1 for t in S["tr"] if t["source"] == "F" and t["fillable_at_best"] == 0), sum(1 for t in S["tr"] if t["source"] == "F")))
     if len(coin_list) > 1:
         table("By coin", [(co, [t for t in res if t["coin"] == co]) for co in coin_list])
 
@@ -189,13 +208,15 @@ def section(label, coin_list, show_recent):
             print("Wins that dipped below %.0fc before recovering: %d of %d   | losses that were below %.0fc at some point: %d of %d" % (
                 th * 100, sum(1 for t in tw if t["post_min_bid"] < th - 1e-9), len(tw), th * 100, sum(1 for t in tl if t["post_min_bid"] < th - 1e-9), len(tl)))
         if show_dips:
-            print("%-16s %-4s %-5s %5s %7s %7s %7s %7s %6s" % ("market (CT)", "coin", "side", "entry", "minBid", "@secsL", "maxBid", "lastBid", "result"))
+            print("%-16s %-4s %-3s %-5s %5s %7s %7s %7s %7s %6s" % ("market (CT)", "coin", "src", "side", "entry", "minBid", "@secsL", "maxBid", "lastBid", "result"))
             for t in sorted(S["tr"], key=lambda t: t["start_ts"]):
                 if t["post_min_bid"] is None: continue
-                print("%-16s %-4s %-5s %5.2f %7s %7s %7s %7s %6s" % (datetime.fromtimestamp(t["start_ts"], CT).strftime("%m-%d %H:%M"), t["coin"], t["side"], t["entry_ask"],
+                print("%-16s %-4s %-3s %-5s %5.2f %7s %7s %7s %7s %6s" % (datetime.fromtimestamp(t["start_ts"], CT).strftime("%m-%d %H:%M"), t["coin"], t["source"], t["side"], t["entry_ask"],
                       f2(t["post_min_bid"]), "-" if t["post_min_secs_left"] is None else "%.0f" % t["post_min_secs_left"], f2(t["post_max_bid"]), f2(t["post_last_bid"]),
                       "WON" if t["won"] else ("LOST" if t["won"] is not None else "pend")))
-    stoploss_replay(res, label + (" since %s CT" % since_s if P is not None else " all-time"))
+    per = " since %s CT" % since_s if P is not None else " all-time"
+    stoploss_replay(res, label + per + ", all trades (A + fallback)")
+    if resF: stoploss_replay(resF, label + per + ", fallback trades only")
     if show_recent and len(coin_list) == 1:
         print("\n-- Last %d %s markets (CT) --" % (n_recent, coin_list[0]))
         for r in rows_all[-n_recent:]:

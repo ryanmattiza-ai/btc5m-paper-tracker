@@ -4,7 +4,9 @@ with Polymarket.com prices logged alongside as a secondary reference.
 NO real orders, NO wallet, NO keys: only public read-only GET requests.
 
 Strategy: in the final ENTRY_WINDOW_SECS before close, poll every POLL_SECS; the first time either side's best ASK
-(on Polymarket US) is within [BAND_LOW, BAND_HIGH] -> simulated buy of STAKE_USD at that ask. One trade per market.
+(on Polymarket US) is within [BAND_LOW, BAND_HIGH] -> simulated buy of STAKE_USD at that ask (Rule A, markets.source='A').
+FALLBACK (source='F'): if Rule A has not triggered, once < FALLBACK_SECS (60) remain, buy the first side whose best ask is > FALLBACK_MIN (0.80),
+no upper cap. One trade per market per coin; both kinds go into the same $100 paper account per coin.
 Otherwise log 'no_trade' with last seen prices. After settlement record outcome, fee and P&L.
 
 Polymarket US model: one market per window, slug cpc-btc-updown-5m-YYYY-MM-DD-HHMMz (UTC window start).
@@ -22,6 +24,12 @@ ENTRY_WINDOW_SECS  = 90       # enter only when fewer than this many seconds rem
 STOP_POLL_SECS_LEFT = 1       # stop polling this many secs before close
 BAND_LOW, BAND_HIGH = 0.75, 0.85   # best-ask band that triggers entry
 BAND_TARGET        = 0.80     # if both sides in band at same poll, take the one closer to this
+# FALLBACK (added Dec 13 2026 8:5x PM CT, per owner): if Rule A has not traded this market, then once fewer than FALLBACK_SECS remain,
+# buy the first side whose best ask is > FALLBACK_MIN (no upper cap, but a 1.00 ask has no payoff and is skipped). Same $100 account per coin,
+# one trade per market per coin; trades are tagged markets.source = 'A' | 'F'. A has priority at any poll where its band condition holds.
+FALLBACK_SECS      = float(os.environ.get("FALLBACK_SECS") or 60)
+FALLBACK_MIN       = float(os.environ.get("FALLBACK_MIN") or 0.80)
+FALLBACK_ON        = os.environ.get("FALLBACK_ON", "1") not in ("0", "false", "no")
 POLL_SECS          = 2.0
 RESOLVE_CHECK_SECS = 10
 RESOLVE_GIVEUP_SECS = 6*3600
@@ -113,6 +121,9 @@ def db():
         if col not in have: c.execute("ALTER TABLE markets ADD COLUMN %s %s" % (col, typ))
     # multi-coin migration: existing rows are BTC (the DEFAULT applies to rows that predate the column)
     if "coin" not in have: c.execute("ALTER TABLE markets ADD COLUMN coin TEXT DEFAULT 'BTC'")
+    # trade source: 'A' = band rule (<90s, 0.75-0.85), 'F' = fallback (<60s, ask > 0.80). Pre-existing trades are Rule A.
+    if "source" not in have: c.execute("ALTER TABLE markets ADD COLUMN source TEXT")
+    c.execute("UPDATE markets SET source='A' WHERE status='trade' AND source IS NULL")
     if "coin" not in {r[1] for r in c.execute("PRAGMA table_info(polls)")}: c.execute("ALTER TABLE polls ADD COLUMN coin TEXT DEFAULT 'BTC'")
     c.execute("CREATE INDEX IF NOT EXISTS markets_coin ON markets(coin, start_ts)")
     c.commit()
@@ -218,11 +229,17 @@ def poll_and_maybe_enter(c, row):
     for side, (asks, bids, oasks, com) in side_data.items():
         if asks and BAND_LOW - 1e-9 <= asks[0][0] <= BAND_HIGH + 1e-9:
             cands.append((abs(asks[0][0] - BAND_TARGET), side, asks, bids, oasks, com))
+    source = "A"
+    if not cands and FALLBACK_ON and row["side"] is None and left < FALLBACK_SECS:     # Rule A did not trigger at this poll (nor earlier: side is None)
+        for side, (asks, bids, oasks, com) in side_data.items():
+            if asks and FALLBACK_MIN + 1e-9 < asks[0][0] < 1.0 - 1e-9:
+                cands.append((-asks[0][0], side, asks, bids, oasks, com))      # both qualify -> higher ask first
+        source = "F"
     if cands and row["side"] is None and state in (None, "MARKET_STATE_OPEN"):
         _, side, asks, bids, oasks, com = sorted(cands, key=lambda x: x[0])[0]
         ask, size = asks[0]; bid = bids[0][0] if bids else None
         shares = STAKE_USD / ask; fee = fee_for(shares, ask); spot = spot_px(coin)
-        upd.update(status="trade", side=side, entry_ts=t, secs_left_entry=round(left, 2), entry_ask=ask, entry_bid=bid,
+        upd.update(status="trade", source=source, side=side, entry_ts=t, secs_left_entry=round(left, 2), entry_ask=ask, entry_bid=bid,
                    spread=round(ask - bid, 4) if bid is not None else None, size_at_ask=size,
                    fillable_at_best=int(size * ask >= STAKE_USD), vwap_fill=vwap_fill(asks, STAKE_USD),
                    other_side_ask=oasks[0][0] if oasks else None, com_entry_ask=com[1], com_entry_bid=com[0],
@@ -231,7 +248,7 @@ def poll_and_maybe_enter(c, row):
         upd.update(post_min_bid=bid, post_min_secs_left=round(left, 2), post_min_ts=t, post_max_bid=bid,
                    post_max_secs_left=round(left, 2), post_last_bid=bid, post_last_secs_left=round(left, 2), n_post_polls=0)
         update(c, slug, **upd)
-        log("TRADE %s %s %s ask=%.2f bid=%s size@ask=%s left=%.1fs shares=%.4f fee=$%.4f | .com ask=%s | spot=%s" % (coin, slug, side, ask, bid, size, left, shares, fee, com[1], spot))
+        log("TRADE[%s] %s %s %s ask=%.2f bid=%s size@ask=%s left=%.1fs shares=%.4f fee=$%.4f | .com ask=%s | spot=%s" % (source, coin, slug, side, ask, bid, size, left, shares, fee, com[1], spot))
         return
     if row["side"] is not None:      # post-entry: track our side's best bid until close (entry logic unchanged)
         bid = best(ub)[0] if row["side"] == "Up" else best(db_)[0]
@@ -344,7 +361,7 @@ def run_coin(coin):
 
 def main():
     db().close()    # create/migrate schema once before the coin threads start
-    log("START paper tracker (Polymarket US primary) pid=%d coins=%s stake=$%.2f band=[%.2f,%.2f] window<%ds poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), ",".join(ENABLED), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
+    log("START paper tracker (Polymarket US primary) pid=%d coins=%s stake=$%.2f band=[%.2f,%.2f] window<%ds fallback=%s(<%ds, ask>%.2f) poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), ",".join(ENABLED), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, "on" if FALLBACK_ON else "off", FALLBACK_SECS, FALLBACK_MIN, POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
     ths = [threading.Thread(target=run_coin, args=(co,), name=co, daemon=True) for co in ENABLED if co in COINS]
     for th in ths: th.start()
     while any(th.is_alive() for th in ths) and not STOP: time.sleep(0.5)

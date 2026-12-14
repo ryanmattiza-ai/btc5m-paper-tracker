@@ -1,48 +1,63 @@
-# btc5m-paper-tracker — PAPER trading only
+# 5m Up/Down PAPER tracker — BTC + ETH + SOL on Polymarket US (multi-coin since Dec 13, 2026 ~1:15 PM CT; fallback added Dec 13, 2026 ~9 PM CT)
+STRATEGY (per coin, one trade per market per coin, $1 per ticket, fee theta 0.11):
+  (1) RULE A (unchanged, main): with <90 s left, buy the side whose best ask is 0.75-0.85 (closer to 0.80 if both).      -> markets.source = 'A'
+  (2) FALLBACK (added Dec 13 ~9 PM CT, owner request): if Rule A has not traded this window, then once <60 s remain, buy the first side
+      whose best ask is > 0.80 (strictly), NO upper cap (a 1.00 ask has no payoff and is skipped; 0.99 happens a lot), higher ask if both. -> source = 'F'
+      Rule A has priority at any poll where its band holds, so in practice the fallback only fires at asks > 0.85 (the 0.80-0.85 bucket stays empty).
+      Causal caveat: the fallback can fire at, say, 55 s on a 0.93 ask before Rule A would have triggered later in the window (price falling back
+      into 0.75-0.85); that window becomes an F trade instead of an A trade (backtest: 8 of 206 windows, see reports/combined_backtest_20261213.txt).
+Both kinds of trade go into the SAME $100 paper account per coin (balance = $100 + that coin's all-time net P&L); old history is all Rule A (source NULL -> A).
+Config: FALLBACK_ON (default 1; env FALLBACK_ON=0 disables), FALLBACK_SECS=60, FALLBACK_MIN=0.80 (env overrides) at the top of tracker.py.
+DB: markets.source TEXT ('A' | 'F'); added by tracker.py's migration, existing trades back-filled 'A'. Post-entry dip tracking and the stop-loss replay cover both.
+DB has a `coin` column in markets and polls (old rows = BTC). One tracker process, one thread per coin.
+Slugs: cpc-btc-updown-5m-… / cpceth-eth-updown-5m-… / cpcsol-sol-updown-5m-… (UTC window start). ETH/SOL have no polymarket.com (com_*) columns;
+btc_open/btc_entry/btc_close hold each coin's own Coinbase USD spot.
 
-Always-on paper tracker for **Polymarket US** 5-minute Up/Down markets on **BTC, ETH and SOL**
-(slugs `cpc-btc-updown-5m-…`, `cpceth-eth-updown-5m-…`, `cpcsol-sol-updown-5m-…` with the UTC window start `YYYY-MM-DD-HHMMz`).
-No real orders, no wallet, no keys, no secrets: it only makes read-only public GET requests
-(gateway.polymarket.us, Polymarket Gamma/CLOB for BTC comparison, Coinbase spot).
+Backtest of the combined rule on recorded polls: python3 backtest_ruleb.py [db]   (default remote/btc5m_us.sqlite; saved output in reports/combined_backtest_20261213.txt)
 
-Strategy (identical for every coin; config at the top of `tracker.py`): when fewer than 90 s remain, poll every ~2 s; the first time either side's best ask
-is 0.75–0.85, simulate a $1 buy at that ask (one trade per market per coin; fee = 0.11 × contracts × p × (1−p)).
-After entry it keeps polling until close and records our side's best-bid range (post_min_bid, post_min_secs_left, post_max_bid, post_last_bid; every poll is in the polls table).
-**Each coin is its own $100 paper account: balance = $100 + that coin's all-time net P&L.**
+## REPORT COMMANDS (always run from /workspace/btc5m-paper)
+    ./pull_remote.sh                                                     # fetch GitHub primary data -> remote/btc5m_us.sqlite (+ remote/combined.sqlite)
+    python3 summary.py 12 remote/btc5m_us.sqlite                         # one section per coin (BTC, ETH, SOL) + COMBINED
+    python3 summary.py 12 remote/btc5m_us.sqlite --coin ETH              # one coin (BTC | ETH | SOL); --coin ALL = combined only
+    python3 summary.py 12 remote/btc5m_us.sqlite --since '2026-12-13 12:00'    # report period (America/Chicago) next to all-time, per coin
+    python3 summary.py 12 remote/btc5m_us.sqlite --since '2026-12-13 12:00' --coin SOL --dips   # + per-trade post-entry bid table
+    python3 summary.py 12 remote/btc5m_us.sqlite --since '2026-12-13 20:00' --dips      # standard report: per coin + COMBINED, since-period vs all-time, dips, stop-loss (all + fallback-only)
+    cat remote/runner_status.txt                                         # last_sync should be < ~10 min old
+summary.py prints per coin and combined: balance (+period change), lowest/highest balance (all-time), W/L, win rate, staked, net P&L, ROI, average entry,
+breakeven win rate, trades/net by source (A vs fallback), by-source table, Rule A entry buckets, FALLBACK entry buckets (0.80-0.85/0.85-0.90/0.90-0.95/0.95-0.99, ask=0.99, cap<=0.95/0.90 what-ifs), thin-book fallback count, no-trade markets, markets observed / missed, by side, by entry-price bucket, post-entry dip counts, and the STOP-LOSS REPLAY:
+for levels 0.30..0.70 (step 0.05) every resolved trade that has post-entry polls is replayed: exit at the bid of the first post-entry poll at or below the
+level (real gapped bid, not the level) minus a sell fee 0.11*shares*p*(1-p); otherwise the actual outcome stands. Shows net P&L vs no stop, winners cut,
+losers cut, average exit price, and how many trades had tracking. Respects --since. Polls with an empty bid are skipped. Run for ALL trades (A+fallback) and, when there are any, for fallback trades alone.
 
-## Multi-coin design (added Dec 13, 2026)
-- One DB, one tracker process, one thread (own sqlite connection) per coin, so each coin gets its own ~2 s cadence (~40 polls in the final 90 s).
-- `markets.coin` and `polls.coin` columns ('BTC' | 'ETH' | 'SOL'); all rows recorded before the change are BTC (column default). slug is still unique per market.
-- ETH/SOL settle exactly like BTC (market status MARKET_STATUS_RESOLVED, outcomePrices ["1","0"]=Up / ["0","1"]=Down, feeCoefficient 0.11).
-- Columns btc_open / btc_entry / btc_close hold the coin's own Coinbase USD spot (ETH-USD, SOL-USD for those coins) — names are historical.
-- polymarket.com comparison columns (com_*) are filled for BTC only; ETH/SOL leave them NULL.
-- Env `TRACK_COINS=BTC,ETH,SOL` (default) selects coins.
+# (BTC-era notes below still apply) PRIMARY NOW RUNS ON GITHUB ACTIONS (since Dec 13, 2026 7:09 AM CT)
+This box gets suspended for minutes to ~1 hour at a time, so the always-on primary tracker runs on GitHub Actions:
+- Repo (public, no secrets): https://github.com/ryanmattiza-ai/btc5m-paper-tracker   Actions: .../actions
+- Workflow .github/workflows/tracker.yml -> gh/run_job.sh: ~5h40m jobs that chain into the next run (clean handoff a few seconds
+  after a window closes, well before the next entry window); concurrency group = one tracker at a time; schedule :07/:27/:47 restarts a broken chain.
+- Data committed every ~5 min: data/btc5m_us.sql (SQL dump of the sqlite DB), data/markets_us.csv, logs/tracker_latest.log, logs/runner_status.txt (last_sync time).
+- Seeded with this box's data as of Dec 13 ~7:08 AM CT, so all-time history continues there.
 
-## How it runs
-- `.github/workflows/tracker.yml` runs `gh/run_job.sh` on GitHub Actions (public repo = free minutes).
-- Each job runs ~5h40m, dispatches the next run ~2.5 min before its end, then exits cleanly a few seconds after a window closes
-  (long before the next entry window). A concurrency group keeps exactly one tracker running; a schedule (:07/:27/:47) restarts the chain if it ever breaks.
-- Data is committed every ~5 minutes and at job end: `data/btc5m_us.sql` (SQL text dump of the sqlite DB; tables markets, polls),
-  `data/markets_us.csv`, `logs/tracker_latest.log`, `logs/runner_status.txt` (last_sync).
+## Reports: always use the GitHub (primary) data
+    cd /workspace/btc5m-paper && ./pull_remote.sh            # fetches repo into remote/, rebuilds remote/btc5m_us.sqlite + remote/combined.sqlite
+    python3 summary.py 12 remote/btc5m_us.sqlite             # primary record (use this for reports; see REPORT COMMANDS above for --coin/--since)
+    python3 summary.py 12 remote/combined.sqlite             # primary + markets only the box backup saw (dedup by slug, primary wins)
+    cat remote/runner_status.txt                             # if last_sync is >15 min old, the GitHub tracker may be down
+Check the remote is alive: last_sync in remote/runner_status.txt should be < ~10 min old. If it is stale, check the Actions page
+(GitHub connector: actions_list list_workflow_runs on ryanmattiza-ai/btc5m-paper-tracker) and start one with actions_run_trigger run_workflow tracker.yml ref main.
 
-## Read results
-```
-git clone https://github.com/ryanmattiza-ai/btc5m-paper-tracker && cd btc5m-paper-tracker
-python3 gh/restore.py data/btc5m_us.sql work/btc5m_us.sqlite
-BTC5M_DB=work/btc5m_us.sqlite python3 summary.py 12                         # one section per coin + COMBINED
-BTC5M_DB=work/btc5m_us.sqlite python3 summary.py 12 --coin ETH              # one coin (BTC | ETH | SOL | ALL = combined only)
-BTC5M_DB=work/btc5m_us.sqlite python3 summary.py 12 --since '2026-12-13 12:00'   # report period (America/Chicago) next to all-time
-```
+## Post-entry bid tracking (added Dec 13)
+After a paper entry the tracker keeps polling until close and stores our side's best bid path: post_min_bid, post_min_secs_left, post_min_ts,
+post_max_bid, post_max_secs_left, post_last_bid, n_post_polls (all polls stay in the polls table). summary.py prints per-trade min bid and
+counts of wins that dipped below 70c/60c/50c (stop-loss analysis). Entry logic is unchanged.
 
-## summary.py
-`python3 summary.py [n_recent] [db] [--coin BTC|ETH|SOL|ALL|EACH] [--since 'YYYY-MM-DD HH:MM'] [--dips]`
-Per coin (and COMBINED): $100 balance (+ change in the period), lowest/highest balance (all-time), trades, W/L, win rate, staked, net P&L after app fees,
-ROI, average entry, breakeven win rate with fees, no-trade markets, markets observed / missed of N windows (observed = polled in the entry window;
-missed = no data for that window, e.g. tracker restart), alt-fee table, by side, by entry-price bucket, post-entry dip counts (--dips lists each trade),
-and the stop-loss replay. `--since` is in America/Chicago time and filters the period column, buckets, dips and stop-loss replay; balance/lowest balance stay all-time.
+## Box copy = BACKUP only (still running; not the record of truth)
+No real orders, no wallet, no keys; read-only public GETs only.
 
-### Stop-loss replay
-For stop levels 0.30, 0.35 … 0.70 it replays every resolved trade that has post-entry polls (polls after entry_ts, our side's best bid: up_bid for Up, down_bid for Down).
-Exit = the bid of the **first poll at or below the level** (the real gapped price, not the level) minus a sell fee 0.11 × shares × p × (1−p); trades never at or below the level keep their actual outcome.
-Printed per level: net P&L, change vs no stop, trades stopped, winners cut (would have won), losers cut (would have lost), average exit price (all / winners).
-It states how many trades had tracking (older BTC trades before Dec 13 7:09 AM CT have no post-entry polls). Polls with an empty bid are skipped. Small samples: treat as a guide only.
+- Start (idempotent): ./start.sh     Stop: ./stop.sh     Status/results: python3 summary.py [n]
+- Logs: logs/tracker.log   Data: data/btc5m_us.sqlite (tables markets, polls), data/markets_us.csv
+- Config at top of tracker.py (stake, band 0.75-0.85, 90s window, poll 2s, FEE_THETA=0.11)
+- Venue: gateway.polymarket.us  slug <prefix>-updown-5m-YYYY-MM-DD-HHMMz (UTC start; prefixes cpc-btc / cpceth-eth / cpcsol-sol). IMPORTANT: gateway responses are CDN-cached
+  (max-age=30); tracker appends ?_=<ms> to bypass. Market page appears ~30-45s after window start.
+- Polymarket.com (gamma/clob, slug btc-updown-5m-<unix_start>) logged as secondary columns (com_*).
+- Archives: data/archive_* hold earlier runs (polymarket.com-only run; two invalid US runs: 'asks' vs 'offers' bug, stale cache).
+- No cron on this box: after a box restart, rerun ./start.sh.
