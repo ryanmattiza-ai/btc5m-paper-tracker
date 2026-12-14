@@ -260,3 +260,15 @@
 2026-12-13 23:20:16 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-14-0510z outcome=Down (.com=Down)
 2026-12-13 23:20:17 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-14-0510z side=Down outcome=Down WON gross=+0.0101 fee=0.0011 net=+0.0090 (.com outcome=None)
 2026-12-13 23:20:19 RESOLVED ETH cpceth-eth-updown-5m-2026-12-14-0510z side=Down outcome=Down WON gross=+0.0101 fee=0.0011 net=+0.0090 (.com outcome=None)
+2026-12-13 23:23:38 TRADE[A] BTC cpc-btc-updown-5m-2026-12-14-0520z Down ask=0.78 bid=0.76 size@ask=120.36 left=81.4s shares=1.2821 fee=$0.0242 | .com ask=0.73 | spot=47320.265
+2026-12-13 23:23:54 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-14-0520z Up ask=0.75 bid=0.72 size@ask=40.0 left=65.5s shares=1.3333 fee=$0.0275 | .com ask=None | spot=1474.96
+2026-12-13 23:23:59 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-14-0515z outcome=Up (.com=None)
+2026-12-13 23:24:00 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-14-0515z side=Up outcome=Up WON gross=+0.0638 fee=0.0066 net=+0.0572 (.com outcome=None)
+2026-12-13 23:24:00 TRADE[F] SOL cpcsol-sol-updown-5m-2026-12-14-0520z Up ask=0.99 bid=0.98 size@ask=6.32 left=59.4s shares=1.0101 fee=$0.0011 | .com ask=None | spot=57.925
+2026-12-13 23:24:02 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-14-0515z outcome=Up (.com=None)
+2026-12-13 23:25:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-14-0525z Dec 14, 12:25AM - 12:30AM | .com: None theta_mkt=0.11
+2026-12-13 23:25:00 WATCH ETH cpceth-eth-updown-5m-2026-12-14-0525z Dec 14, 12:25AM - 12:30AM | .com: None theta_mkt=0.11
+2026-12-13 23:25:01 WATCH BTC cpc-btc-updown-5m-2026-12-14-0525z Dec 14, 12:25AM - 12:30AM | .com: btc-updown-5m-1797225900 theta_mkt=0.11
+2026-12-13 23:27:21 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-14-0520z side=Up outcome=Up WON gross=+0.0101 fee=0.0011 net=+0.0090 (.com outcome=None)
+2026-12-13 23:27:22 RESOLVED BTC cpc-btc-updown-5m-2026-12-14-0520z side=Down outcome=Down WON gross=+0.2821 fee=0.0242 net=+0.2579 (.com outcome=None)
+2026-12-13 23:27:23 RESOLVED ETH cpceth-eth-updown-5m-2026-12-14-0520z side=Up outcome=Up WON gross=+0.3333 fee=0.0275 net=+0.3058 (.com outcome=None)
