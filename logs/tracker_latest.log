@@ -316,3 +316,13 @@
 2026-12-15 17:25:19 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-2320z side=Down outcome=Down WON gross=+0.2821 fee=0.0242 net=+0.2579 (.com outcome=None)
 2026-12-15 17:25:20 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-2320z side=Down outcome=Down WON gross=+0.0638 fee=0.0066 net=+0.0572 (.com outcome=None)
 2026-12-15 17:25:23 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-2320z side=Up outcome=Down LOST gross=-1.0000 fee=0.0264 net=-1.0264 (.com outcome=None)
+2026-12-15 17:28:30 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-15-2325z Up ask=0.81 bid=0.78 size@ask=71.0 left=89.7s shares=1.2346 fee=$0.0209 | .com ask=None | spot=1386.345 open=1385.415 move_bps=6.71
+2026-12-15 17:28:48 FILTER_SKIP[A] BTC cpc-btc-updown-5m-2026-12-15-2325z Down ask=0.79 left=71.7s move_bps=1.31 (need >= 2.0) spot=44410.765 open=44416.575
+2026-12-15 17:28:49 TRADE[A] SOL cpcsol-sol-updown-5m-2026-12-15-2325z Up ask=0.77 bid=0.74 size@ask=18.0 left=70.3s shares=1.2987 fee=$0.0253 | .com ask=None | spot=55.1 open=55.065 move_bps=6.36
+2026-12-15 17:29:01 TRADE[F] BTC cpc-btc-updown-5m-2026-12-15-2325z Down ask=0.95 bid=0.94 size@ask=106.63 left=58.3s shares=1.0526 fee=$0.0055 | .com ask=0.98 | spot=44406.2 open=44416.575 move_bps=2.34
+2026-12-15 17:30:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-15-2330z Dec 15, 6:30PM - 6:35PM | .com: None theta_mkt=0.11
+2026-12-15 17:30:00 WATCH BTC cpc-btc-updown-5m-2026-12-15-2330z Dec 15, 6:30PM - 6:35PM | .com: btc-updown-5m-1797377400 theta_mkt=0.11
+2026-12-15 17:30:00 WATCH ETH cpceth-eth-updown-5m-2026-12-15-2330z Dec 15, 6:30PM - 6:35PM | .com: None theta_mkt=0.11
+2026-12-15 17:30:18 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-2325z side=Up outcome=Down LOST gross=-1.0000 fee=0.0209 net=-1.0209 (.com outcome=None)
+2026-12-15 17:30:18 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-2325z side=Up outcome=Up WON gross=+0.2987 fee=0.0253 net=+0.2734 (.com outcome=None)
+2026-12-15 17:30:26 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-2325z side=Down outcome=Down WON gross=+0.0526 fee=0.0055 net=+0.0471 (.com outcome=None)
