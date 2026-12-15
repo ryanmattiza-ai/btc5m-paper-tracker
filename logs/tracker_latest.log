@@ -304,3 +304,14 @@
 2026-12-15 08:45:17 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-1440z side=Up outcome=Up WON gross=+0.2500 fee=0.0220 net=+0.2280 (.com outcome=None)
 2026-12-15 08:45:23 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-1440z side=Up outcome=Up WON gross=+0.2048 fee=0.0187 net=+0.1861 (.com outcome=None)
 2026-12-15 08:45:24 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-1440z side=Up outcome=Up WON gross=+0.2987 fee=0.0253 net=+0.2734 (.com outcome=None)
+2026-12-15 08:48:36 FILTER_SKIP[A] ETH cpceth-eth-updown-5m-2026-12-15-1445z Down ask=0.79 left=83.4s move_bps=-0.14 (need >= 2.0) spot=1386.845 open=1386.825
+2026-12-15 08:48:51 TRADE[A] SOL cpcsol-sol-updown-5m-2026-12-15-1445z Up ask=0.78 bid=0.74 size@ask=7.0 left=68.3s shares=1.2821 fee=$0.0242 | .com ask=None | spot=55.76 open=55.74 move_bps=3.59
+2026-12-15 08:48:58 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-15-1445z Down ask=0.79 bid=0.76 size@ask=50.0 left=62.0s shares=1.2658 fee=$0.0231 | .com ask=None | spot=1385.71 open=1386.825 move_bps=8.04
+2026-12-15 08:49:06 FILTER_SKIP[A] BTC cpc-btc-updown-5m-2026-12-15-1445z Up ask=0.76 left=53.9s move_bps=1.21 (need >= 2.0) spot=45010.24 open=45004.815
+2026-12-15 08:50:00 NO_TRADE BTC cpc-btc-updown-5m-2026-12-15-1445z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=40)
+2026-12-15 08:50:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-15-1450z Dec 15, 9:50AM - 9:55AM | .com: None theta_mkt=0.11
+2026-12-15 08:50:00 WATCH ETH cpceth-eth-updown-5m-2026-12-15-1450z Dec 15, 9:50AM - 9:55AM | .com: None theta_mkt=0.11
+2026-12-15 08:50:00 WATCH BTC cpc-btc-updown-5m-2026-12-15-1450z Dec 15, 9:50AM - 9:55AM | .com: btc-updown-5m-1797346200 theta_mkt=0.11
+2026-12-15 08:50:18 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-15-1445z outcome=Up (.com=None)
+2026-12-15 08:50:21 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-1445z side=Up outcome=Up WON gross=+0.2821 fee=0.0242 net=+0.2579 (.com outcome=None)
+2026-12-15 08:50:21 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-1445z side=Down outcome=Up LOST gross=-1.0000 fee=0.0231 net=-1.0231 (.com outcome=None)
