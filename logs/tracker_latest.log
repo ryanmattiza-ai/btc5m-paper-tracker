@@ -17,3 +17,12 @@
 2026-12-15 01:30:15 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-0725z side=Down outcome=Down WON gross=+0.0101 fee=0.0011 net=+0.0090 (.com outcome=None)
 2026-12-15 01:30:15 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-0725z side=Down outcome=Up LOST gross=-1.0000 fee=0.0220 net=-1.0220 (.com outcome=None)
 2026-12-15 01:30:21 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-0725z side=Down outcome=Down WON gross=+0.2821 fee=0.0242 net=+0.2579 (.com outcome=None)
+2026-12-15 01:34:00 TRADE[F] SOL cpcsol-sol-updown-5m-2026-12-15-0730z Up ask=0.98 bid=0.94 size@ask=90.43 left=59.4s shares=1.0204 fee=$0.0022 | .com ask=None | spot=55.225
+2026-12-15 01:35:00 NO_TRADE BTC cpc-btc-updown-5m-2026-12-15-0730z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=42)
+2026-12-15 01:35:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-15-0735z Dec 15, 2:35AM - 2:40AM | .com: None theta_mkt=0.11
+2026-12-15 01:35:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-15-0730z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=44)
+2026-12-15 01:35:00 WATCH ETH cpceth-eth-updown-5m-2026-12-15-0735z Dec 15, 2:35AM - 2:40AM | .com: None theta_mkt=0.11
+2026-12-15 01:35:00 WATCH BTC cpc-btc-updown-5m-2026-12-15-0735z Dec 15, 2:35AM - 2:40AM | .com: btc-updown-5m-1797320100 theta_mkt=0.11
+2026-12-15 01:35:19 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-0730z side=Up outcome=Up WON gross=+0.0204 fee=0.0022 net=+0.0182 (.com outcome=None)
+2026-12-15 01:35:19 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-15-0730z outcome=Up (.com=None)
+2026-12-15 01:35:19 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-15-0730z outcome=Up (.com=None)
