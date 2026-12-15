@@ -73,4 +73,14 @@ Before ANY entry (Rule A or fallback F) the coin's Coinbase USD spot must have m
 * Table shadow_trades = the trade the OLD rules would have taken (first trigger, ignoring the filter) with outcome and P&L computed identically; passed=0 means the filter blocked it.
   summary.py prints "Spot filter" rows (skipped count, would-have W/L and net, later-replaced trades, avg move_bps).
 * Test: python3 test_spot_filter.py
-* DISABLE: edit tracker.py: SPOT_FILTER_BPS = 0.0 (or env SPOT_FILTER_BPS=0 / SPOT_FILTER_ON=0). Shadow logging continues while disabled.
+* DISABLE: edit tracker.py: SPOT_FILTER_BPS = 0.0 (or env SPOT_FILTER_BPS=0 / SPOT_FILTER_ON=0). Shadow logging continues while disabled.  (superseded: see the BTC-only section below)
+
+
+
+## Spot filter is BTC ONLY (changed Dec 15 2026, Ryan, 8:47 AM CT)
+The threshold is per coin: SPOT_FILTER_BPS_BY_COIN = {"BTC": 2.0, "ETH": 0.0, "SOL": 0.0} in tracker.py. 0.0 means no filter (plain Rule A + fallback F).
+ETH and SOL were filtered from 06:08 AM CT until this change; before 06:08 AM and after it they are unfiltered. BTC stays filtered at 2.0 bps.
+Shadow logging and move_bps continue for all coins (ETH/SOL shadow rows simply always pass). markets.spot_filter_bps now records the applied threshold on every polled market
+(trade or not; before this change only trades recorded it), so reports can tell filtered from unfiltered periods. summary.py prints the applied threshold timeline per coin.
+DISABLE BTC: set "BTC": 0.0 in SPOT_FILTER_BPS_BY_COIN (or env SPOT_FILTER_ON=0 for all coins) and restart the tracker. To put the filter back on ETH/SOL set their value to 2.0.
+

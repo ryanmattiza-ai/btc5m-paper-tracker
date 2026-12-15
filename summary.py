@@ -187,10 +187,27 @@ def section(label, coin_list, show_recent):
     def f_move(x_):
         mv = [m["move_bps"] for m in x_ if m.get("move_bps") is not None]
         return "n/a" if not mv else "%.1f bps (n=%d)" % (sum(mv) / len(mv), len(mv))
-    thr_s = "%.1f" % max((y["threshold"] or 0 for y in sh_c), default=0)
+    thrs = sorted({(y["threshold"] or 0) for y in sh_c})
+    thr_s = "/".join("%.1f" % x for x in thrs if x > 0) or "0.0"
+    # applied threshold per coin over time (markets.spot_filter_bps, recorded on every polled market since the BTC-only change; on trades only before it)
+    def applied(co):
+        rs = sorted((m for m in rows_all if m["coin"] == co and m.get("spot_filter_bps") is not None), key=lambda m: m["start_ts"])
+        segs = []
+        for m in rs:
+            v = m["spot_filter_bps"]
+            if not segs or segs[-1][0] != v: segs.append([v, m["start_ts"], m["start_ts"]])
+            else: segs[-1][2] = m["start_ts"]
+        return segs
+    notes = []
+    for co in coin_list:
+        segs = applied(co)
+        if not segs: continue
+        cur = segs[-1][0]
+        txt = "; ".join("%s %s-%s" % (("%.1f bps" % v) if v > 0 else "OFF", datetime.fromtimestamp(a_, CT).strftime("%m-%d %H:%M"), datetime.fromtimestamp(b_, CT).strftime("%H:%M")) for v, a_, b_ in segs)
+        notes.append("%s: filter now %s | applied threshold by window start (CT): %s" % (co, ("ON (>= %.1f bps)" % cur) if cur > 0 else "OFF (plain Rule A + fallback)", txt))
     if sh_c:
         lines += [
-            ("Spot filter (>= %s bps): old-rule trades checked" % thr_s, shline(lambda x: "%d" % len(x))),
+            ("Spot filter%s: old-rule trades checked" % ((" (>= %s bps)" % thr_s) if thr_s != "0.0" else " (OFF, threshold 0)"), shline(lambda x: "%d" % len(x))),
             ("  skipped by filter (blocked at first trigger)", shline(lambda x: "%d%s" % (len(sk(x)), "  (+%d pend)" % sum(1 for y in sk(x) if y["pnl"] is None) if any(y["pnl"] is None for y in sk(x)) else ""))),
             ("  skipped: would-have W / L  net", shline(f_would)),
             ("  skipped mkts later traded (n / real net)", shline(f_repl)),
@@ -201,6 +218,9 @@ def section(label, coin_list, show_recent):
     w0 = max(len(l_[0]) for l_ in lines)
     print("%-*s | %s" % (w0, "", " | ".join("%-24s" % h for h, _, _ in cols)))
     for name, vals in lines: print("%-*s | %s" % (w0, name, " | ".join("%-24s" % v for v in vals)))
+    for n_ in notes: print("  " + n_)
+    if len(coin_list) > 1 or any(co in ("ETH", "SOL") for co in coin_list):
+        print("  (Rule since Dec 15 2026 8:47 AM CT: spot filter applies to BTC ONLY. ETH/SOL were filtered only from 06:08 AM CT to the BTC-only change; before 06:08 and after the change they use plain Rule A + fallback F.)")
     if sh_c: print("(Spot filter active since %s; before that there was no filter. Skipped = the trade the old rules would have taken was blocked at that poll; 'later traded' = filter passed at a later poll, so the real trade replaced it.)" % fct(min(y["ts"] for y in sh_c)))
     S = P if P is not None else A
     print("(Gross P&L %s, fees $%.4f, incomplete markets %d, still watching %d%s)" % (money(S["gross"]), S["fees"], S["incomplete"], S["watching"], "; period shown above" if P is not None else ""))

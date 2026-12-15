@@ -7,10 +7,10 @@ Strategy: in the final ENTRY_WINDOW_SECS before close, poll every POLL_SECS; the
 (on Polymarket US) is within [BAND_LOW, BAND_HIGH] -> simulated buy of STAKE_USD at that ask (Rule A, markets.source='A').
 FALLBACK (source='F'): if Rule A has not triggered, once < FALLBACK_SECS (60) remain, buy the first side whose best ask is > FALLBACK_MIN (0.80),
 no upper cap. One trade per market per coin; both kinds go into the same $100 paper account per coin.
-SPOT FILTER (added Dec 15 2026, owner-approved): before any A or F entry, the coin's spot must have moved >= SPOT_FILTER_BPS basis points past the
+SPOT FILTER (added Dec 15 2026, owner-approved; BTC ONLY since Dec 15 2026 ~8:5x AM CT): before any A or F entry, the coin's spot must have moved >= SPOT_FILTER_BPS basis points past the
 window-open spot TOWARD the chosen side (Up: spot above open; Down: spot below open). If not, no trade at that poll; later polls are still checked.
 The trade the OLD rules would have taken (first trigger, ignoring the filter) is logged in table shadow_trades (passed=0 if the filter blocked it).
-Disable: set SPOT_FILTER_BPS = 0.0 below (or env SPOT_FILTER_BPS=0 / SPOT_FILTER_ON=0) and restart.
+Per-coin threshold SPOT_FILTER_BPS_BY_COIN (BTC 2.0, ETH 0.0, SOL 0.0 = no filter). Disable BTC: set "BTC": 0.0 there (or env SPOT_FILTER_ON=0) and restart.
 Otherwise log 'no_trade' with last seen prices. After settlement record outcome, fee and P&L.
 
 Polymarket US model: one market per window, slug cpc-btc-updown-5m-YYYY-MM-DD-HHMMz (UTC window start).
@@ -36,7 +36,10 @@ FALLBACK_MIN       = float(os.environ.get("FALLBACK_MIN") or 0.80)
 FALLBACK_ON        = os.environ.get("FALLBACK_ON", "1") not in ("0", "false", "no")
 # SPOT FILTER (Dec 15 2026): enter only if move_bps >= SPOT_FILTER_BPS. move_bps = (spot_now - spot_open) / spot_open * 1e4, sign-flipped for Down.
 # spot = Coinbase USD spot for the coin (same source as the btc_open/btc_entry columns). Set to 0 (or SPOT_FILTER_ON=0) to DISABLE the filter.
-SPOT_FILTER_BPS    = float(os.environ.get("SPOT_FILTER_BPS") or 2.0)
+SPOT_FILTER_BPS    = float(os.environ.get("SPOT_FILTER_BPS") or 2.0)   # legacy/default value for BTC (used by the live trader)
+# Per-coin threshold (Dec 15 2026 8:47 AM CT: filter applies to BTC ONLY; ETH/SOL = 0.0 = plain Rule A + fallback F).
+# To disable BTC: set "BTC": 0.0.  A coin missing from this dict uses 0.0.  Env SPOT_FILTER_BPS, if set, overrides the BTC value.
+SPOT_FILTER_BPS_BY_COIN = {"BTC": float(os.environ.get("SPOT_FILTER_BPS") or 2.0), "ETH": 0.0, "SOL": 0.0}
 SPOT_FILTER_ON     = os.environ.get("SPOT_FILTER_ON", "1") not in ("0", "false", "no")
 OPEN_MAX_LAG_SECS  = 20       # window-open spot is sampled when the market row is created; if later than this after window start use the 1-min candle open instead
 POLL_SECS          = 2.0
@@ -184,10 +187,15 @@ def move_bps(side, spot, open_):
     m = (spot - open_) / open_ * 1e4
     return m if side == "Up" else -m
 
-def spot_filter_active(): return SPOT_FILTER_ON and SPOT_FILTER_BPS > 0
+def filter_bps(coin):
+    """Threshold (bps) applied to this coin; 0.0 = filter off for the coin."""
+    if not SPOT_FILTER_ON: return 0.0
+    return float(SPOT_FILTER_BPS_BY_COIN.get(coin or "BTC", 0.0))
+
+def spot_filter_active(coin="BTC"): return filter_bps(coin) > 0
 
 def spot_filter(side, spot, open_, thr=None):
-    """-> (pass, move_bps). Disabled filter always passes. Missing spot/open data FAILS CLOSED (no entry at that poll; later polls retry)."""
+    """-> (pass, move_bps). Disabled filter (thr 0) always passes. Missing spot/open data FAILS CLOSED (no entry at that poll; later polls retry)."""
     thr = SPOT_FILTER_BPS if thr is None else thr
     mb = move_bps(side, spot, open_)
     if not (SPOT_FILTER_ON and thr > 0): return True, mb
@@ -298,27 +306,29 @@ def poll_and_maybe_enter(c, row):
         source = "F"
     cands.sort(key=lambda x: x[0])
     open_spot = row["btc_open"]
+    thr_c = filter_bps(coin)
+    if row["spot_filter_bps"] is None: upd["spot_filter_bps"] = thr_c     # record the threshold applied to this market (every polled market, trade or not)
     # ---- SHADOW: record the trade the old rules would have taken (first trigger, ignoring the filter), once per market ----
     if cands and state in (None, "MARKET_STATE_OPEN") and not c.execute("SELECT 1 FROM shadow_trades WHERE slug=?", (slug,)).fetchone():
         _, s_side, s_asks, s_bids, _o, _c = cands[0]
-        s_ok, s_mb = spot_filter(s_side, spot_now, open_spot)
+        s_ok, s_mb = spot_filter(s_side, spot_now, open_spot, thr=thr_c)
         s_ask, s_size = s_asks[0]; s_bid = s_bids[0][0] if s_bids else None; s_sh = STAKE_USD / s_ask
         c.execute("INSERT OR IGNORE INTO shadow_trades(slug,coin,start_ts,end_ts,source,side,ts,secs_left,entry_ask,entry_bid,size_at_ask,stake,shares,fee_theta,fee,spot,spot_open,open_src,move_bps,threshold,passed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (slug, coin, row["start_ts"], row["end_ts"], source, s_side, t, round(left, 2), s_ask, s_bid, s_size, STAKE_USD, s_sh, FEE_THETA, fee_for(s_sh, s_ask),
-                   spot_now, open_spot, row["open_src"], s_mb, SPOT_FILTER_BPS if spot_filter_active() else 0.0, int(s_ok)))
+                   spot_now, open_spot, row["open_src"], s_mb, thr_c, int(s_ok)))
         c.commit()
     # ---- SPOT FILTER on the real entry ----
     if cands and row["side"] is None and state in (None, "MARKET_STATE_OPEN"):
         passing = []
         for cd_ in cands:
-            ok_, mb_ = spot_filter(cd_[1], spot_now, open_spot)
+            ok_, mb_ = spot_filter(cd_[1], spot_now, open_spot, thr=thr_c)
             if ok_: passing.append((cd_, mb_))
         if not passing:
             nb = (row["filter_blocks"] or 0) + 1
             upd["filter_blocks"] = nb
             if nb == 1:
                 log("FILTER_SKIP[%s] %s %s %s ask=%.2f left=%.1fs move_bps=%s (need >= %.1f) spot=%s open=%s" % (source, coin, slug, cands[0][1], cands[0][2][0][0], left,
-                    "n/a" if spot_filter(cands[0][1], spot_now, open_spot)[1] is None else "%.2f" % spot_filter(cands[0][1], spot_now, open_spot)[1], SPOT_FILTER_BPS, spot_now, open_spot))
+                    "n/a" if spot_filter(cands[0][1], spot_now, open_spot, thr=thr_c)[1] is None else "%.2f" % spot_filter(cands[0][1], spot_now, open_spot, thr=thr_c)[1], thr_c, spot_now, open_spot))
             cands = []
         else:
             cands = [passing[0][0]]; entry_mb = passing[0][1]
@@ -330,7 +340,7 @@ def poll_and_maybe_enter(c, row):
                    spread=round(ask - bid, 4) if bid is not None else None, size_at_ask=size,
                    fillable_at_best=int(size * ask >= STAKE_USD), vwap_fill=vwap_fill(asks, STAKE_USD),
                    other_side_ask=oasks[0][0] if oasks else None, com_entry_ask=com[1], com_entry_bid=com[0],
-                   stake=STAKE_USD, shares=shares, btc_entry=spot, fee_theta=FEE_THETA, fee=fee, move_bps=entry_mb, spot_filter_bps=SPOT_FILTER_BPS if spot_filter_active() else 0.0,
+                   stake=STAKE_USD, shares=shares, btc_entry=spot, fee_theta=FEE_THETA, fee=fee, move_bps=entry_mb, spot_filter_bps=thr_c,
                    btc_vs_open_entry=(spot - row["btc_open"]) if spot and row["btc_open"] else None)
         upd.update(post_min_bid=bid, post_min_secs_left=round(left, 2), post_min_ts=t, post_max_bid=bid,
                    post_max_secs_left=round(left, 2), post_last_bid=bid, post_last_secs_left=round(left, 2), n_post_polls=0)
@@ -458,7 +468,7 @@ def run_coin(coin):
 
 def main():
     db().close()    # create/migrate schema once before the coin threads start
-    log("START paper tracker (Polymarket US primary) pid=%d coins=%s stake=$%.2f band=[%.2f,%.2f] window<%ds fallback=%s(<%ds, ask>%.2f) spot_filter=%s poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), ",".join(ENABLED), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, "on" if FALLBACK_ON else "off", FALLBACK_SECS, FALLBACK_MIN, ("%.1fbps" % SPOT_FILTER_BPS) if spot_filter_active() else "OFF", POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
+    log("START paper tracker (Polymarket US primary) pid=%d coins=%s stake=$%.2f band=[%.2f,%.2f] window<%ds fallback=%s(<%ds, ask>%.2f) spot_filter=%s poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), ",".join(ENABLED), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, "on" if FALLBACK_ON else "off", FALLBACK_SECS, FALLBACK_MIN, ",".join("%s=%s" % (co, ("%.1fbps" % filter_bps(co)) if spot_filter_active(co) else "OFF") for co in ENABLED), POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
     ths = [threading.Thread(target=run_coin, args=(co,), name=co, daemon=True) for co in ENABLED if co in COINS]
     for th in ths: th.start()
     while any(th.is_alive() for th in ths) and not STOP: time.sleep(0.5)
