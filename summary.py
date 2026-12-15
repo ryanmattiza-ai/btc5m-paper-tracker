@@ -9,7 +9,9 @@ usage: summary.py [n_recent] [db_path] [--coin BTC|ETH|SOL|ALL|EACH] [--since 'Y
              (the account balance and lowest balance are always all-time: balance = $100 + that coin's all-time net P&L)
   --dips     also print the per-trade post-entry bid table
 Each coin is its own $100 paper account, $1 per trade. Strategy = Rule A (<90s left, best ask 0.75-0.85) + FALLBACK (if A has not traded: <60s left,
-first side with best ask > 0.80, no cap); both go into the same account. markets.source = 'A' | 'F' (NULL = A). Reports show combined totals, a by-source
+first side with best ask > 0.80, no cap); both go into the same account.
+SPOT FILTER (from Dec 15 2026): entries need move_bps >= 2.0 toward the chosen side. Table shadow_trades holds the trade the old rules would have taken;
+rows "Spot filter ..." report how many it skipped and what they would have netted (same $1 / theta 0.11 math). Works on older DBs without the table. markets.source = 'A' | 'F' (NULL = A). Reports show combined totals, a by-source
 breakdown, fallback trades by entry bucket (0.80-0.85 / 0.85-0.90 / 0.90-0.95 / 0.95-0.99, + the ask=0.99 count and <=0.95 / <=0.90 cap variants), dips and
 the stop-loss replay for all trades and for fallback trades alone.
 """
@@ -49,6 +51,11 @@ for r in allrows:
     r["coin"] = (r.get("coin") or "BTC") if has_coin else "BTC"
     r["source"] = (r.get("source") or "A") if r["status"] == "trade" else None
 now_ts = time.time()
+try:
+    shadow_all = [dict(r) for r in q("SELECT * FROM shadow_trades ORDER BY start_ts")]
+except sqlite3.OperationalError:
+    shadow_all = []
+mk_by_slug = {r["slug"]: r for r in allrows}
 
 def stats(rows_):
     """rows_ = markets (dicts) for the period -> dict of table numbers"""
@@ -164,9 +171,37 @@ def section(label, coin_list, show_recent):
         ("No-trade markets", cell(lambda s, cv: "%d" % s["notrade"])),
         ("Markets observed / missed (of windows)", cell(lambda s, cv: "%d / %d of %d" % cv)),
     ]
+    # ---- spot filter rows (shadow_trades) ----
+    sh_c = [x for x in shadow_all if x["coin"] in coin_list]
+    sets = ([[x for x in sh_c if x["start_ts"] >= since_ts]] if P is not None else []) + [sh_c]
+    def sk(x): return [y for y in x if not y["passed"]]
+    def shline(fn): return [fn(x) for x in sets]
+    def f_would(x):
+        r_ = [y for y in sk(x) if y["pnl"] is not None]
+        if not r_: return "0 / 0  $0.00"
+        return "%d / %d  %s" % (sum(1 for y in r_ if y["won"]), sum(1 for y in r_ if not y["won"]), money(sum(y["pnl"] for y in r_)))
+    def f_repl(x):
+        rep_ = [mk_by_slug[y["slug"]] for y in sk(x) if y["slug"] in mk_by_slug and mk_by_slug[y["slug"]]["status"] == "trade"]
+        rr = [m for m in rep_ if m["won"] is not None]
+        return "%d / %s" % (len(rep_), money(sum(m["pnl"] for m in rr)))
+    def f_move(x_):
+        mv = [m["move_bps"] for m in x_ if m.get("move_bps") is not None]
+        return "n/a" if not mv else "%.1f bps (n=%d)" % (sum(mv) / len(mv), len(mv))
+    thr_s = "%.1f" % max((y["threshold"] or 0 for y in sh_c), default=0)
+    if sh_c:
+        lines += [
+            ("Spot filter (>= %s bps): old-rule trades checked" % thr_s, shline(lambda x: "%d" % len(x))),
+            ("  skipped by filter (blocked at first trigger)", shline(lambda x: "%d%s" % (len(sk(x)), "  (+%d pend)" % sum(1 for y in sk(x) if y["pnl"] is None) if any(y["pnl"] is None for y in sk(x)) else ""))),
+            ("  skipped: would-have W / L  net", shline(f_would)),
+            ("  skipped mkts later traded (n / real net)", shline(f_repl)),
+            ("  real trades avg move_bps at entry", [f_move([m for m in rows_p if m["status"] == "trade"])] * (1 if P is not None else 0) + [f_move([m for m in rows_all if m["status"] == "trade"])]),
+        ]
+    else:
+        lines.append(("Spot filter (shadow log)", ["none yet"] * len(cols)))
     w0 = max(len(l_[0]) for l_ in lines)
     print("%-*s | %s" % (w0, "", " | ".join("%-24s" % h for h, _, _ in cols)))
     for name, vals in lines: print("%-*s | %s" % (w0, name, " | ".join("%-24s" % v for v in vals)))
+    if sh_c: print("(Spot filter active since %s; before that there was no filter. Skipped = the trade the old rules would have taken was blocked at that poll; 'later traded' = filter passed at a later poll, so the real trade replaced it.)" % fct(min(y["ts"] for y in sh_c)))
     S = P if P is not None else A
     print("(Gross P&L %s, fees $%.4f, incomplete markets %d, still watching %d%s)" % (money(S["gross"]), S["fees"], S["incomplete"], S["watching"], "; period shown above" if P is not None else ""))
     res = S["res"]

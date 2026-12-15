@@ -7,6 +7,10 @@ Strategy: in the final ENTRY_WINDOW_SECS before close, poll every POLL_SECS; the
 (on Polymarket US) is within [BAND_LOW, BAND_HIGH] -> simulated buy of STAKE_USD at that ask (Rule A, markets.source='A').
 FALLBACK (source='F'): if Rule A has not triggered, once < FALLBACK_SECS (60) remain, buy the first side whose best ask is > FALLBACK_MIN (0.80),
 no upper cap. One trade per market per coin; both kinds go into the same $100 paper account per coin.
+SPOT FILTER (added Dec 15 2026, owner-approved): before any A or F entry, the coin's spot must have moved >= SPOT_FILTER_BPS basis points past the
+window-open spot TOWARD the chosen side (Up: spot above open; Down: spot below open). If not, no trade at that poll; later polls are still checked.
+The trade the OLD rules would have taken (first trigger, ignoring the filter) is logged in table shadow_trades (passed=0 if the filter blocked it).
+Disable: set SPOT_FILTER_BPS = 0.0 below (or env SPOT_FILTER_BPS=0 / SPOT_FILTER_ON=0) and restart.
 Otherwise log 'no_trade' with last seen prices. After settlement record outcome, fee and P&L.
 
 Polymarket US model: one market per window, slug cpc-btc-updown-5m-YYYY-MM-DD-HHMMz (UTC window start).
@@ -30,6 +34,11 @@ BAND_TARGET        = 0.80     # if both sides in band at same poll, take the one
 FALLBACK_SECS      = float(os.environ.get("FALLBACK_SECS") or 60)
 FALLBACK_MIN       = float(os.environ.get("FALLBACK_MIN") or 0.80)
 FALLBACK_ON        = os.environ.get("FALLBACK_ON", "1") not in ("0", "false", "no")
+# SPOT FILTER (Dec 15 2026): enter only if move_bps >= SPOT_FILTER_BPS. move_bps = (spot_now - spot_open) / spot_open * 1e4, sign-flipped for Down.
+# spot = Coinbase USD spot for the coin (same source as the btc_open/btc_entry columns). Set to 0 (or SPOT_FILTER_ON=0) to DISABLE the filter.
+SPOT_FILTER_BPS    = float(os.environ.get("SPOT_FILTER_BPS") or 2.0)
+SPOT_FILTER_ON     = os.environ.get("SPOT_FILTER_ON", "1") not in ("0", "false", "no")
+OPEN_MAX_LAG_SECS  = 20       # window-open spot is sampled when the market row is created; if later than this after window start use the 1-min candle open instead
 POLL_SECS          = 2.0
 RESOLVE_CHECK_SECS = 10
 RESOLVE_GIVEUP_SECS = 6*3600
@@ -109,7 +118,15 @@ CREATE TABLE IF NOT EXISTS markets (
   won INTEGER, payout REAL, pnl_gross REAL, pnl REAL,   -- pnl = payout - stake - fee
   resolved_ts REAL
 );
+-- shadow_trades: the trade the OLD rules (no spot filter) would have taken in this market (first trigger). passed=0 => the spot filter blocked it at that poll.
+CREATE TABLE IF NOT EXISTS shadow_trades (
+  slug TEXT PRIMARY KEY, coin TEXT, start_ts INTEGER, end_ts INTEGER, source TEXT, side TEXT, ts REAL, secs_left REAL,
+  entry_ask REAL, entry_bid REAL, size_at_ask REAL, stake REAL, shares REAL, fee_theta REAL, fee REAL,
+  spot REAL, spot_open REAL, open_src TEXT, move_bps REAL, threshold REAL, passed INTEGER,
+  outcome TEXT, won INTEGER, payout REAL, pnl_gross REAL, pnl REAL, resolved_ts REAL
+);
 """
+FILTER_COLS = [("move_bps", "REAL"), ("open_ts", "REAL"), ("open_src", "TEXT"), ("filter_blocks", "INTEGER"), ("spot_filter_bps", "REAL")]
 
 def db():
     os.makedirs(os.path.dirname(DB), exist_ok=True)
@@ -124,6 +141,9 @@ def db():
     # trade source: 'A' = band rule (<90s, 0.75-0.85), 'F' = fallback (<60s, ask > 0.80). Pre-existing trades are Rule A.
     if "source" not in have: c.execute("ALTER TABLE markets ADD COLUMN source TEXT")
     c.execute("UPDATE markets SET source='A' WHERE status='trade' AND source IS NULL")
+    for col, typ in FILTER_COLS:       # spot-filter columns (Dec 15 2026); old rows keep NULL
+        if col not in have: c.execute("ALTER TABLE markets ADD COLUMN %s %s" % (col, typ))
+    if "spot" not in {r[1] for r in c.execute("PRAGMA table_info(polls)")}: c.execute("ALTER TABLE polls ADD COLUMN spot REAL")
     if "coin" not in {r[1] for r in c.execute("PRAGMA table_info(polls)")}: c.execute("ALTER TABLE polls ADD COLUMN coin TEXT DEFAULT 'BTC'")
     c.execute("CREATE INDEX IF NOT EXISTS markets_coin ON markets(coin, start_ts)")
     c.commit()
@@ -136,6 +156,42 @@ def spot_px(coin):
         try: return f(http_json(url, retries=0))
         except Exception: pass
     return None
+
+def candle_open(coin, start_ts):
+    """Open of the Coinbase 1-minute candle that starts at start_ts (= the coin's price at the window start). None if unavailable."""
+    prod = COINS[coin]["spot"]
+    try:
+        j = http_json("https://api.exchange.coinbase.com/products/%s/candles?granularity=60&start=%d&end=%d" % (prod, start_ts, start_ts + 60), retries=0)
+        for k in j:
+            if int(k[0]) == int(start_ts): return float(k[3])
+    except Exception: pass
+    return None
+
+def open_px(coin, start_ts):
+    """Window-open spot -> (price, src, sampled_ts). Normal case: spot sampled when the market row is created (within OPEN_MAX_LAG_SECS of window start).
+    If the row is created later (restart / late market page) use the 1-min candle open (exactly the window start); last resort: late spot."""
+    t = now()
+    if t - start_ts <= OPEN_MAX_LAG_SECS:
+        p = spot_px(coin)
+        if p: return p, "spot", t
+    p = candle_open(coin, start_ts)
+    if p: return p, "candle", t
+    return spot_px(coin), "spot_late", now()
+
+def move_bps(side, spot, open_):
+    """Signed move toward the chosen side in basis points: Up -> (spot-open)/open*1e4 ; Down -> the negative of that. None if a price is missing."""
+    if not spot or not open_: return None
+    m = (spot - open_) / open_ * 1e4
+    return m if side == "Up" else -m
+
+def spot_filter_active(): return SPOT_FILTER_ON and SPOT_FILTER_BPS > 0
+
+def spot_filter(side, spot, open_, thr=None):
+    """-> (pass, move_bps). Disabled filter always passes. Missing spot/open data FAILS CLOSED (no entry at that poll; later polls retry)."""
+    thr = SPOT_FILTER_BPS if thr is None else thr
+    mb = move_bps(side, spot, open_)
+    if not (SPOT_FILTER_ON and thr > 0): return True, mb
+    return (mb is not None and mb >= thr - 1e-9), mb
 
 # ---- Polymarket US ----
 def us_market(slug):
@@ -195,9 +251,10 @@ def ensure_market(c, coin, start_ts):
     if cs:
         try: cu, cd = com_tokens(cs)
         except Exception: pass
-    c.execute("INSERT INTO markets(slug,com_slug,start_ts,end_ts,question,com_up_token,com_down_token,fee_theta_market,status,btc_open,coin) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+    op, osrc, ots = open_px(coin, start_ts)
+    c.execute("INSERT INTO markets(slug,com_slug,start_ts,end_ts,question,com_up_token,com_down_token,fee_theta_market,status,btc_open,coin,open_ts,open_src) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (slug, cs, start_ts, start_ts + WINDOW_SECS, m.get("subtitle") or m.get("question"), cu, cd,
-               m.get("feeCoefficient"), "watching", spot_px(coin), coin))
+               m.get("feeCoefficient"), "watching", op, coin, ots, osrc))
     c.commit()
     log("WATCH", coin, slug, m.get("subtitle"), "| .com:", cs, "theta_mkt=%s" % m.get("feeCoefficient"))
     return c.execute("SELECT * FROM markets WHERE slug=?", (slug,)).fetchone()
@@ -208,6 +265,7 @@ def poll_and_maybe_enter(c, row):
     coin = row["coin"] or "BTC"
     pool = ThreadPoolExecutor(max_workers=3)
     f_us = pool.submit(us_book, slug)
+    f_sp = pool.submit(spot_px, coin)              # spot for the filter, fetched in parallel with the book
     f_cu = pool.submit(com_top, row["com_up_token"]) if row["com_up_token"] else None
     f_cd = pool.submit(com_top, row["com_down_token"]) if row["com_down_token"] else None
     ua, ub, da, db_, state = f_us.result()       # raises on US failure -> loop logs and retries
@@ -215,6 +273,8 @@ def poll_and_maybe_enter(c, row):
         try: return f.result() if f else (None, None)
         except Exception: return (None, None)
     cu, cd = safe(f_cu), safe(f_cd)
+    try: spot_now = f_sp.result()
+    except Exception: spot_now = None
     pool.shutdown(wait=False)
     t = now(); left = row["end_ts"] - t
     side_data = {"Up": (ua, ub, da, cu), "Down": (da, db_, ua, cd)}
@@ -222,9 +282,10 @@ def poll_and_maybe_enter(c, row):
     upd = dict(n_polls=(row["n_polls"] or 0) + 1, last_seen_ts=t, last_secs_left=round(left, 2),
                last_up_bid=best(ub)[0], last_up_ask=best(ua)[0], last_down_bid=best(db_)[0], last_down_ask=best(da)[0],
                com_last_up_bid=cu[0], com_last_up_ask=cu[1], com_last_down_bid=cd[0], com_last_down_ask=cd[1])
-    c.execute("INSERT INTO polls(slug,ts,secs_left,up_bid,up_ask,up_ask_size,down_bid,down_ask,down_ask_size,com_up_bid,com_up_ask,com_down_bid,com_down_ask,us_state,coin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    c.execute("INSERT INTO polls(slug,ts,secs_left,up_bid,up_ask,up_ask_size,down_bid,down_ask,down_ask_size,com_up_bid,com_up_ask,com_down_bid,com_down_ask,us_state,coin,spot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
               (slug, t, round(left, 2), best(ub)[0], best(ua)[0], best(ua)[1],
-               best(db_)[0], best(da)[0], best(da)[1], cu[0], cu[1], cd[0], cd[1], state, coin))
+               best(db_)[0], best(da)[0], best(da)[1], cu[0], cu[1], cd[0], cd[1], state, coin, spot_now))
+    # ---- candidate generation = the ORIGINAL rules (A band; F fallback only if A has no candidate at this poll and nothing traded yet) ----
     cands = []
     for side, (asks, bids, oasks, com) in side_data.items():
         if asks and BAND_LOW - 1e-9 <= asks[0][0] <= BAND_HIGH + 1e-9:
@@ -235,20 +296,46 @@ def poll_and_maybe_enter(c, row):
             if asks and FALLBACK_MIN + 1e-9 < asks[0][0] < 1.0 - 1e-9:
                 cands.append((-asks[0][0], side, asks, bids, oasks, com))      # both qualify -> higher ask first
         source = "F"
+    cands.sort(key=lambda x: x[0])
+    open_spot = row["btc_open"]
+    # ---- SHADOW: record the trade the old rules would have taken (first trigger, ignoring the filter), once per market ----
+    if cands and state in (None, "MARKET_STATE_OPEN") and not c.execute("SELECT 1 FROM shadow_trades WHERE slug=?", (slug,)).fetchone():
+        _, s_side, s_asks, s_bids, _o, _c = cands[0]
+        s_ok, s_mb = spot_filter(s_side, spot_now, open_spot)
+        s_ask, s_size = s_asks[0]; s_bid = s_bids[0][0] if s_bids else None; s_sh = STAKE_USD / s_ask
+        c.execute("INSERT OR IGNORE INTO shadow_trades(slug,coin,start_ts,end_ts,source,side,ts,secs_left,entry_ask,entry_bid,size_at_ask,stake,shares,fee_theta,fee,spot,spot_open,open_src,move_bps,threshold,passed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (slug, coin, row["start_ts"], row["end_ts"], source, s_side, t, round(left, 2), s_ask, s_bid, s_size, STAKE_USD, s_sh, FEE_THETA, fee_for(s_sh, s_ask),
+                   spot_now, open_spot, row["open_src"], s_mb, SPOT_FILTER_BPS if spot_filter_active() else 0.0, int(s_ok)))
+        c.commit()
+    # ---- SPOT FILTER on the real entry ----
     if cands and row["side"] is None and state in (None, "MARKET_STATE_OPEN"):
-        _, side, asks, bids, oasks, com = sorted(cands, key=lambda x: x[0])[0]
+        passing = []
+        for cd_ in cands:
+            ok_, mb_ = spot_filter(cd_[1], spot_now, open_spot)
+            if ok_: passing.append((cd_, mb_))
+        if not passing:
+            nb = (row["filter_blocks"] or 0) + 1
+            upd["filter_blocks"] = nb
+            if nb == 1:
+                log("FILTER_SKIP[%s] %s %s %s ask=%.2f left=%.1fs move_bps=%s (need >= %.1f) spot=%s open=%s" % (source, coin, slug, cands[0][1], cands[0][2][0][0], left,
+                    "n/a" if spot_filter(cands[0][1], spot_now, open_spot)[1] is None else "%.2f" % spot_filter(cands[0][1], spot_now, open_spot)[1], SPOT_FILTER_BPS, spot_now, open_spot))
+            cands = []
+        else:
+            cands = [passing[0][0]]; entry_mb = passing[0][1]
+    if cands and row["side"] is None and state in (None, "MARKET_STATE_OPEN"):
+        _, side, asks, bids, oasks, com = cands[0]
         ask, size = asks[0]; bid = bids[0][0] if bids else None
-        shares = STAKE_USD / ask; fee = fee_for(shares, ask); spot = spot_px(coin)
+        shares = STAKE_USD / ask; fee = fee_for(shares, ask); spot = spot_now if spot_now else spot_px(coin)
         upd.update(status="trade", source=source, side=side, entry_ts=t, secs_left_entry=round(left, 2), entry_ask=ask, entry_bid=bid,
                    spread=round(ask - bid, 4) if bid is not None else None, size_at_ask=size,
                    fillable_at_best=int(size * ask >= STAKE_USD), vwap_fill=vwap_fill(asks, STAKE_USD),
                    other_side_ask=oasks[0][0] if oasks else None, com_entry_ask=com[1], com_entry_bid=com[0],
-                   stake=STAKE_USD, shares=shares, btc_entry=spot, fee_theta=FEE_THETA, fee=fee,
+                   stake=STAKE_USD, shares=shares, btc_entry=spot, fee_theta=FEE_THETA, fee=fee, move_bps=entry_mb, spot_filter_bps=SPOT_FILTER_BPS if spot_filter_active() else 0.0,
                    btc_vs_open_entry=(spot - row["btc_open"]) if spot and row["btc_open"] else None)
         upd.update(post_min_bid=bid, post_min_secs_left=round(left, 2), post_min_ts=t, post_max_bid=bid,
                    post_max_secs_left=round(left, 2), post_last_bid=bid, post_last_secs_left=round(left, 2), n_post_polls=0)
         update(c, slug, **upd)
-        log("TRADE[%s] %s %s %s ask=%.2f bid=%s size@ask=%s left=%.1fs shares=%.4f fee=$%.4f | .com ask=%s | spot=%s" % (source, coin, slug, side, ask, bid, size, left, shares, fee, com[1], spot))
+        log("TRADE[%s] %s %s %s ask=%.2f bid=%s size@ask=%s left=%.1fs shares=%.4f fee=$%.4f | .com ask=%s | spot=%s open=%s move_bps=%s" % (source, coin, slug, side, ask, bid, size, left, shares, fee, com[1], spot, open_spot, "n/a" if entry_mb is None else "%.2f" % entry_mb))
         return
     if row["side"] is not None:      # post-entry: track our side's best bid until close (entry logic unchanged)
         bid = best(ub)[0] if row["side"] == "Up" else best(db_)[0]
@@ -309,6 +396,16 @@ def resolve_pending(c, coin):
             export_csv(c)
         except Exception as e:
             log("resolve error", r["slug"], repr(e))
+    # shadow trades (old-rule trade ignoring the spot filter): settle with the market outcome, same P&L formula as real trades
+    try:
+        for r in c.execute("SELECT s.slug, s.side, s.shares, s.stake, s.fee, m.outcome AS mo FROM shadow_trades s JOIN markets m ON m.slug=s.slug WHERE s.coin=? AND s.outcome IS NULL AND m.outcome IN ('Up','Down','unresolved')", (coin,)).fetchall():
+            if r["mo"] == "unresolved": c.execute("UPDATE shadow_trades SET outcome='unresolved', resolved_ts=? WHERE slug=?", (now(), r["slug"])); continue
+            won = int(r["side"] == r["mo"]); payout = r["shares"] if won else 0.0
+            c.execute("UPDATE shadow_trades SET outcome=?, won=?, payout=?, pnl_gross=?, pnl=?, resolved_ts=? WHERE slug=?",
+                      (r["mo"], won, payout, payout - r["stake"], payout - r["stake"] - r["fee"], now(), r["slug"]))
+        c.commit()
+    except Exception as e:
+        log("shadow resolve error", repr(e))
 
 CSV_LOCK = threading.Lock()
 def export_csv(c):
@@ -361,7 +458,7 @@ def run_coin(coin):
 
 def main():
     db().close()    # create/migrate schema once before the coin threads start
-    log("START paper tracker (Polymarket US primary) pid=%d coins=%s stake=$%.2f band=[%.2f,%.2f] window<%ds fallback=%s(<%ds, ask>%.2f) poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), ",".join(ENABLED), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, "on" if FALLBACK_ON else "off", FALLBACK_SECS, FALLBACK_MIN, POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
+    log("START paper tracker (Polymarket US primary) pid=%d coins=%s stake=$%.2f band=[%.2f,%.2f] window<%ds fallback=%s(<%ds, ask>%.2f) spot_filter=%s poll=%.1fs theta=%.4f db=%s run_until=%s" % (os.getpid(), ",".join(ENABLED), STAKE_USD, BAND_LOW, BAND_HIGH, ENTRY_WINDOW_SECS, "on" if FALLBACK_ON else "off", FALLBACK_SECS, FALLBACK_MIN, ("%.1fbps" % SPOT_FILTER_BPS) if spot_filter_active() else "OFF", POLL_SECS, FEE_THETA, DB, iso(RUN_UNTIL) if RUN_UNTIL else "forever"))
     ths = [threading.Thread(target=run_coin, args=(co,), name=co, daemon=True) for co in ENABLED if co in COINS]
     for th in ths: th.start()
     while any(th.is_alive() for th in ths) and not STOP: time.sleep(0.5)

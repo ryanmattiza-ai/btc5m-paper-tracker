@@ -61,3 +61,16 @@ No real orders, no wallet, no keys; read-only public GETs only.
 - Polymarket.com (gamma/clob, slug btc-updown-5m-<unix_start>) logged as secondary columns (com_*).
 - Archives: data/archive_* hold earlier runs (polymarket.com-only run; two invalid US runs: 'asks' vs 'offers' bug, stale cache).
 - No cron on this box: after a box restart, rerun ./start.sh.
+
+
+## Spot filter (added Dec 15 2026, owner-approved)
+Before ANY entry (Rule A or fallback F) the coin's Coinbase USD spot must have moved >= SPOT_FILTER_BPS (2.0) basis points past the window-open spot toward the chosen side
+(Up: spot above open; Down: spot below open). move_bps = (spot_now - spot_open) / spot_open * 10000, sign-flipped for Down. If it fails, no trade at that poll; later polls are still checked
+(A while <90s, F under its own <60s condition). Missing spot data fails closed for that poll.
+* Window open = spot sampled when the market row is created (normally 0-10 s after window start; stored in markets.btc_open / open_ts / open_src='spot'). If the row is created more than 20 s late
+  (restart / late market page) the Coinbase 1-minute candle open for the window start is used instead (open_src='candle').
+* Real trades store markets.move_bps, spot_filter_bps; markets.filter_blocks counts polls where the filter blocked a valid candidate; polls.spot holds spot at each poll.
+* Table shadow_trades = the trade the OLD rules would have taken (first trigger, ignoring the filter) with outcome and P&L computed identically; passed=0 means the filter blocked it.
+  summary.py prints "Spot filter" rows (skipped count, would-have W/L and net, later-replaced trades, avg move_bps).
+* Test: python3 test_spot_filter.py
+* DISABLE: edit tracker.py: SPOT_FILTER_BPS = 0.0 (or env SPOT_FILTER_BPS=0 / SPOT_FILTER_ON=0). Shadow logging continues while disabled.
