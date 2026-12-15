@@ -241,3 +241,12 @@
 2026-12-15 11:03:32 TRADE[A] SOL cpcsol-sol-updown-5m-2026-12-15-1700z Up ask=0.84 bid=0.83 size@ask=12.0 left=87.5s shares=1.1905 fee=$0.0176 | .com ask=None | spot=55.535 open=55.415 move_bps=21.65
 2026-12-15 11:03:56 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-15-1700z Down ask=0.76 bid=0.74 size@ask=35.44 left=63.7s shares=1.3158 fee=$0.0264 | .com ask=None | spot=1383.97 open=1384.27 move_bps=2.17
 2026-12-15 11:04:02 TRADE[F] BTC cpc-btc-updown-5m-2026-12-15-1700z Down ask=0.97 bid=0.96 size@ask=2687.1 left=57.4s shares=1.0309 fee=$0.0033 | .com ask=0.97 | spot=44923.675 open=44959.045 move_bps=7.87
+2026-12-15 11:05:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-15-1705z Dec 15, 12:05PM - 12:10PM | .com: None theta_mkt=0.11
+2026-12-15 11:05:00 WATCH ETH cpceth-eth-updown-5m-2026-12-15-1705z Dec 15, 12:05PM - 12:10PM | .com: None theta_mkt=0.11
+2026-12-15 11:05:01 WATCH BTC cpc-btc-updown-5m-2026-12-15-1705z Dec 15, 12:05PM - 12:10PM | .com: btc-updown-5m-1797354300 theta_mkt=0.11
+2026-12-15 11:05:15 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-1700z side=Down outcome=Down WON gross=+0.0309 fee=0.0033 net=+0.0276 (.com outcome=None)
+2026-12-15 11:05:23 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-1700z side=Up outcome=Down LOST gross=-1.0000 fee=0.0176 net=-1.0176 (.com outcome=None)
+2026-12-15 11:05:24 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-1700z side=Down outcome=Down WON gross=+0.3158 fee=0.0264 net=+0.2894 (.com outcome=None)
+2026-12-15 11:08:36 TRADE[A] SOL cpcsol-sol-updown-5m-2026-12-15-1705z Down ask=0.85 bid=0.82 size@ask=1.0 left=83.2s shares=1.1765 fee=$0.0165 | .com ask=None | spot=55.415 open=55.395 move_bps=-3.61
+2026-12-15 11:08:37 TRADE[A] BTC cpc-btc-updown-5m-2026-12-15-1705z Down ask=0.78 bid=0.77 size@ask=250.0 left=82.8s shares=1.2821 fee=$0.0242 | .com ask=0.79 | spot=44845.415 open=44876.475 move_bps=6.92
+2026-12-15 11:08:51 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-15-1705z Up ask=0.80 bid=0.79 size@ask=10.0 left=68.2s shares=1.2500 fee=$0.0220 | .com ask=None | spot=1383.585 open=1383.025 move_bps=4.05
