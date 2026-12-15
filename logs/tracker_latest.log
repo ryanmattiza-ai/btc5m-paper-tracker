@@ -58,3 +58,13 @@
 2026-12-15 15:05:16 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-2100z side=Up outcome=Up WON gross=+0.1765 fee=0.0165 net=+0.1600 (.com outcome=None)
 2026-12-15 15:05:23 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-2100z side=Down outcome=Up LOST gross=-1.0000 fee=0.0165 net=-1.0165 (.com outcome=None)
 2026-12-15 15:05:24 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-2100z side=Up outcome=Up WON gross=+0.2658 fee=0.0231 net=+0.2427 (.com outcome=None)
+2026-12-15 15:08:37 FILTER_SKIP[A] BTC cpc-btc-updown-5m-2026-12-15-2105z Up ask=0.75 left=82.9s move_bps=-3.03 (need >= 2.0) spot=45345.095 open=45358.825
+2026-12-15 15:08:38 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-15-2105z Up ask=0.82 bid=0.8 size@ask=11.0 left=81.2s shares=1.2195 fee=$0.0198 | .com ask=None | spot=1403.0 open=1403.13 move_bps=-0.93
+2026-12-15 15:08:39 TRADE[A] SOL cpcsol-sol-updown-5m-2026-12-15-2105z Up ask=0.76 bid=0.71 size@ask=10.0 left=81.0s shares=1.3158 fee=$0.0264 | .com ask=None | spot=55.805 open=55.8 move_bps=0.90
+2026-12-15 15:09:01 TRADE[A] BTC cpc-btc-updown-5m-2026-12-15-2105z Up ask=0.78 bid=0.77 size@ask=0.94 left=58.1s shares=1.2821 fee=$0.0242 | .com ask=0.81 | spot=45373.535 open=45358.825 move_bps=3.24
+2026-12-15 15:10:00 WATCH BTC cpc-btc-updown-5m-2026-12-15-2110z Dec 15, 4:10PM - 4:15PM | .com: btc-updown-5m-1797369000 theta_mkt=0.11
+2026-12-15 15:10:00 WATCH ETH cpceth-eth-updown-5m-2026-12-15-2110z Dec 15, 4:10PM - 4:15PM | .com: None theta_mkt=0.11
+2026-12-15 15:10:01 WATCH SOL cpcsol-sol-updown-5m-2026-12-15-2110z Dec 15, 4:10PM - 4:15PM | .com: None theta_mkt=0.11
+2026-12-15 15:10:15 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-2105z side=Up outcome=Down LOST gross=-1.0000 fee=0.0242 net=-1.0242 (.com outcome=None)
+2026-12-15 15:10:22 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-2105z side=Up outcome=Down LOST gross=-1.0000 fee=0.0264 net=-1.0264 (.com outcome=None)
+2026-12-15 15:10:23 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-2105z side=Up outcome=Down LOST gross=-1.0000 fee=0.0198 net=-1.0198 (.com outcome=None)
