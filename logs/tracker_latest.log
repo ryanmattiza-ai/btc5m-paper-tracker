@@ -193,3 +193,14 @@
 2026-12-15 07:45:17 RESOLVED (no trade) SOL cpcsol-sol-updown-5m-2026-12-15-1340z outcome=Up (.com=None)
 2026-12-15 07:45:19 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-15-1340z outcome=Up (.com=None)
 2026-12-15 07:45:22 RESOLVED (no trade) BTC cpc-btc-updown-5m-2026-12-15-1340z outcome=Up (.com=None)
+2026-12-15 07:48:32 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-15-1345z Down ask=0.76 bid=0.75 size@ask=40.1 left=87.6s shares=1.3158 fee=$0.0264 | .com ask=None | spot=1397.055 open=1397.83 move_bps=5.54
+2026-12-15 07:48:34 FILTER_SKIP[A] BTC cpc-btc-updown-5m-2026-12-15-1345z Down ask=0.75 left=85.1s move_bps=-3.44 (need >= 2.0) spot=45826.165 open=45810.405
+2026-12-15 07:48:45 FILTER_SKIP[A] SOL cpcsol-sol-updown-5m-2026-12-15-1345z Up ask=0.77 left=74.6s move_bps=0.89 (need >= 2.0) spot=56.25 open=56.245
+2026-12-15 07:49:05 TRADE[F] SOL cpcsol-sol-updown-5m-2026-12-15-1345z Up ask=0.93 bid=0.9 size@ask=159.0 left=54.7s shares=1.0753 fee=$0.0077 | .com ask=None | spot=56.275 open=56.245 move_bps=5.33
+2026-12-15 07:49:10 TRADE[A] BTC cpc-btc-updown-5m-2026-12-15-1345z Up ask=0.75 bid=0.74 size@ask=1050.0 left=49.4s shares=1.3333 fee=$0.0275 | .com ask=0.79 | spot=45823.275 open=45810.405 move_bps=2.81
+2026-12-15 07:50:00 WATCH BTC cpc-btc-updown-5m-2026-12-15-1350z Dec 15, 8:50AM - 8:55AM | .com: btc-updown-5m-1797342600 theta_mkt=0.11
+2026-12-15 07:50:00 WATCH SOL cpcsol-sol-updown-5m-2026-12-15-1350z Dec 15, 8:50AM - 8:55AM | .com: None theta_mkt=0.11
+2026-12-15 07:50:00 WATCH ETH cpceth-eth-updown-5m-2026-12-15-1350z Dec 15, 8:50AM - 8:55AM | .com: None theta_mkt=0.11
+2026-12-15 07:50:16 RESOLVED ETH cpceth-eth-updown-5m-2026-12-15-1345z side=Down outcome=Down WON gross=+0.3158 fee=0.0264 net=+0.2894 (.com outcome=None)
+2026-12-15 07:50:16 RESOLVED SOL cpcsol-sol-updown-5m-2026-12-15-1345z side=Up outcome=Up WON gross=+0.0753 fee=0.0077 net=+0.0676 (.com outcome=None)
+2026-12-15 07:50:24 RESOLVED BTC cpc-btc-updown-5m-2026-12-15-1345z side=Up outcome=Up WON gross=+0.3333 fee=0.0275 net=+0.3058 (.com outcome=None)
