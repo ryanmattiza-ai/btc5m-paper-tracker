@@ -39,6 +39,7 @@ jobs:
       TZ: America/Chicago
       GH_TOKEN: ${{ github.token }}
       RUN_SECS: "20400"   # 5h40m, then clean handoff to the next run between entry windows
+      TRACK_COINS: "ETH"  # Dec 15 2026 8:39 PM CT: owner paused BTC and SOL; ETH only
     steps:
       - uses: actions/checkout@v4
         with:
