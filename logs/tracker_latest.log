@@ -205,3 +205,5 @@
 2026-12-17 01:05:20 RESOLVED ETH cpceth-eth-updown-5m-2026-12-17-0700z side=Down outcome=Down WON gross=+0.2500 fee=0.0220 net=+0.2280 (.com outcome=None)
 2026-12-17 01:10:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-17-0705z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=44)
 2026-12-17 01:10:00 WATCH ETH cpceth-eth-updown-5m-2026-12-17-0710z Dec 17, 2:10AM - 2:15AM | .com: None theta_mkt=0.11
+2026-12-17 01:10:03 RUN_UNTIL reached, clean handoff exit (ETH) at 4s into window
+2026-12-17 01:10:03 all coin loops finished (handoff), exiting
