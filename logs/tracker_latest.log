@@ -197,3 +197,6 @@
 2026-12-21 13:03:38 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-21-1900z Down ask=0.84 bid=0.81 size@ask=11.0 left=81.5s shares=1.1905 fee=$0.0176 | .com ask=None | spot=1473.36 open=1473.18 move_bps=-1.22
 2026-12-21 13:05:00 WATCH ETH cpceth-eth-updown-5m-2026-12-21-1905z Dec 21, 2:05PM - 2:10PM | .com: None theta_mkt=0.11
 2026-12-21 13:05:23 RESOLVED ETH cpceth-eth-updown-5m-2026-12-21-1900z side=Down outcome=Down WON gross=+0.1905 fee=0.0176 net=+0.1729 (.com outcome=None)
+2026-12-21 13:10:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-21-1905z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=43)
+2026-12-21 13:10:00 WATCH ETH cpceth-eth-updown-5m-2026-12-21-1910z Dec 21, 2:10PM - 2:15PM | .com: None theta_mkt=0.11
+2026-12-21 13:10:19 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-21-1905z outcome=Up (.com=None)
