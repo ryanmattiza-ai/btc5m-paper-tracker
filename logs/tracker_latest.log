@@ -201,3 +201,8 @@
 2026-12-22 00:35:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-22-0630z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=41)
 2026-12-22 00:35:00 WATCH ETH cpceth-eth-updown-5m-2026-12-22-0635z Dec 22, 1:35AM - 1:40AM | .com: None theta_mkt=0.11
 2026-12-22 00:35:16 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-22-0630z outcome=Down (.com=None)
+2026-12-22 00:40:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-22-0635z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=41)
+2026-12-22 00:40:00 WATCH ETH cpceth-eth-updown-5m-2026-12-22-0640z Dec 22, 1:40AM - 1:45AM | .com: None theta_mkt=0.11
+2026-12-22 00:40:14 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-22-0635z outcome=Down (.com=None)
+2026-12-22 00:40:24 RUN_UNTIL reached, clean handoff exit (ETH) at 24s into window
+2026-12-22 00:40:24 all coin loops finished (handoff), exiting
