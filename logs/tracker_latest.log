@@ -204,3 +204,6 @@
 2026-12-27 11:35:00 WATCH ETH cpceth-eth-updown-5m-2026-12-27-1735z Dec 27, 12:35PM - 12:40PM | .com: None theta_mkt=0.11
 2026-12-27 11:35:20 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-27-1730z outcome=Up (.com=None)
 2026-12-27 11:38:47 TRADE[A] ETH cpceth-eth-updown-5m-2026-12-27-1735z Up ask=0.85 bid=0.81 size@ask=40.0 left=72.6s shares=1.1765 fee=$0.0165 | .com ask=None | spot=1596.71 open=1596.58 move_bps=0.81
+2026-12-27 11:40:00 WATCH ETH cpceth-eth-updown-5m-2026-12-27-1740z Dec 27, 12:40PM - 12:45PM | .com: None theta_mkt=0.11
+2026-12-27 11:40:04 RUN_UNTIL reached, clean handoff exit (ETH) at 4s into window
+2026-12-27 11:40:04 all coin loops finished (handoff), exiting
