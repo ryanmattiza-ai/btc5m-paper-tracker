@@ -53,3 +53,6 @@
 2026-12-29 05:00:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-29-1055z last US up bid/ask 0.99/None down bid/ask None/0.01 (polls=44)
 2026-12-29 05:00:00 WATCH ETH cpceth-eth-updown-5m-2026-12-29-1100z Dec 29, 6:00AM - 6:05AM | .com: None theta_mkt=0.11
 2026-12-29 05:00:17 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-29-1055z outcome=Up (.com=None)
+2026-12-29 05:05:00 NO_TRADE ETH cpceth-eth-updown-5m-2026-12-29-1100z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=44)
+2026-12-29 05:05:00 WATCH ETH cpceth-eth-updown-5m-2026-12-29-1105z Dec 29, 6:05AM - 6:10AM | .com: None theta_mkt=0.11
+2026-12-29 05:05:21 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2026-12-29-1100z outcome=Down (.com=None)
