@@ -201,3 +201,8 @@
 2027-01-01 15:05:00 NO_TRADE ETH cpceth-eth-updown-5m-2027-01-01-2100z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=43)
 2027-01-01 15:05:00 WATCH ETH cpceth-eth-updown-5m-2027-01-01-2105z Jan 1, 4:05PM - 4:10PM | .com: None theta_mkt=0.11
 2027-01-01 15:05:23 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2027-01-01-2100z outcome=Down (.com=None)
+2027-01-01 15:10:00 NO_TRADE ETH cpceth-eth-updown-5m-2027-01-01-2105z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=43)
+2027-01-01 15:10:00 WATCH ETH cpceth-eth-updown-5m-2027-01-01-2110z Jan 1, 4:10PM - 4:15PM | .com: None theta_mkt=0.11
+2027-01-01 15:10:19 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2027-01-01-2105z outcome=Down (.com=None)
+2027-01-01 15:10:21 RUN_UNTIL reached, clean handoff exit (ETH) at 21s into window
+2027-01-01 15:10:21 all coin loops finished (handoff), exiting
