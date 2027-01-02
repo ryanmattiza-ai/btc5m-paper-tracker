@@ -200,3 +200,8 @@
 2027-01-01 20:43:30 TRADE[A] ETH cpceth-eth-updown-5m-2027-01-02-0240z Down ask=0.78 bid=0.75 size@ask=10.0 left=89.7s shares=1.2821 fee=$0.0242 | .com ask=None | spot=1544.65 open=1544.84 move_bps=1.23
 2027-01-01 20:45:00 WATCH ETH cpceth-eth-updown-5m-2027-01-02-0245z Jan 1, 9:45PM - 9:50PM | .com: None theta_mkt=0.11
 2027-01-01 20:45:23 RESOLVED ETH cpceth-eth-updown-5m-2027-01-02-0240z side=Down outcome=Down WON gross=+0.2821 fee=0.0242 net=+0.2579 (.com outcome=None)
+2027-01-01 20:48:36 TRADE[A] ETH cpceth-eth-updown-5m-2027-01-02-0245z Up ask=0.85 bid=0.84 size@ask=11.42 left=83.3s shares=1.1765 fee=$0.0165 | .com ask=None | spot=1546.11 open=1544.6 move_bps=9.78
+2027-01-01 20:50:00 WATCH ETH cpceth-eth-updown-5m-2027-01-02-0250z Jan 1, 9:50PM - 9:55PM | .com: None theta_mkt=0.11
+2027-01-01 20:50:21 RESOLVED ETH cpceth-eth-updown-5m-2027-01-02-0245z side=Up outcome=Up WON gross=+0.1765 fee=0.0165 net=+0.1600 (.com outcome=None)
+2027-01-01 20:50:39 RUN_UNTIL reached, clean handoff exit (ETH) at 39s into window
+2027-01-01 20:50:39 all coin loops finished (handoff), exiting
