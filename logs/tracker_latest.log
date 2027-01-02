@@ -50,3 +50,6 @@
 2027-01-02 15:20:00 NO_TRADE ETH cpceth-eth-updown-5m-2027-01-02-2115z last US up bid/ask None/0.01 down bid/ask 0.99/None (polls=44)
 2027-01-02 15:20:00 WATCH ETH cpceth-eth-updown-5m-2027-01-02-2120z Jan 2, 4:20PM - 4:25PM | .com: None theta_mkt=0.11
 2027-01-02 15:20:17 RESOLVED (no trade) ETH cpceth-eth-updown-5m-2027-01-02-2115z outcome=Down (.com=None)
+2027-01-02 15:24:06 TRADE[F] ETH cpceth-eth-updown-5m-2027-01-02-2120z Down ask=0.86 bid=0.83 size@ask=1.0 left=53.3s shares=1.1628 fee=$0.0154 | .com ask=None | spot=1495.89 open=1493.45 move_bps=-16.34
+2027-01-02 15:25:00 WATCH ETH cpceth-eth-updown-5m-2027-01-02-2125z Jan 2, 4:25PM - 4:30PM | .com: None theta_mkt=0.11
+2027-01-02 15:25:21 RESOLVED ETH cpceth-eth-updown-5m-2027-01-02-2120z side=Down outcome=Down WON gross=+0.1628 fee=0.0154 net=+0.1474 (.com outcome=None)
